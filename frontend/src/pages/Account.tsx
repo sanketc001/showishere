@@ -200,7 +200,7 @@ function OrderCard({ order }: { order: Order }) {
         </div>
       </div>
       <div className="flex items-center justify-between bg-gradient-to-r from-brand to-[#1556b8] px-5 py-2 text-[9.5px] font-semibold uppercase text-white">
-        <button onClick={() => setContact(true)} className="flex items-center gap-3"><PersonFill size={13} /> <span className="h-4 w-px bg-white/50" /> Contact Organiser</button>
+        <button onClick={() => setContact(true)} className="flex items-center gap-3"><PersonFill size={13} /> <span className="h-4 w-px bg-white/50" /> Contact Organizer</button>
         <Link to={`/booking/${order.booking_id}`} className="hover:underline">View E-Receipt</Link>
       </div>
       {contact && <ContactOrganizer order={order} onClose={() => setContact(false)} />}

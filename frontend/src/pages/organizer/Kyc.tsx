@@ -140,7 +140,7 @@ export default function Kyc() {
           </div>
 
           <section className="space-y-4">
-            <label className="block"><span className="label">Organisation / Individual name *</span>
+            <label className="block"><span className="label">Organization / Individual name *</span>
               <input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Bengal Wave Studios" />
             </label>
             <div>
@@ -152,7 +152,7 @@ export default function Kyc() {
               </div>
             </div>
             <div className="grid gap-4 md:grid-cols-2">
-              <label className="block"><span className="label">{f.is_individual ? 'Individual' : 'Organisation'} PAN card number *</span>
+              <label className="block"><span className="label">{f.is_individual ? 'Individual' : 'Organization'} PAN card number *</span>
                 <input className="input uppercase" maxLength={10} value={f.pan_number} onChange={(e) => set('pan_number', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="e.g. ABCDE1234F" />
                 {f.pan_number && !panOk && <span className="mt-1 block text-xs text-red-500">Enter a valid 10-character PAN.</span>}
                 <span className="mt-1 block text-[11px] text-gray-400">PAN will be used to retrieve GSTIN (if available)</span>

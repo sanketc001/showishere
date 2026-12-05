@@ -16,6 +16,7 @@ export default function AdminShell() {
   const frame = useRef<HTMLIFrameElement>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const requestRef = useRef<(path: string, init?: RequestInit, hops?: number) => Promise<void>>(async () => {})
   const djangoPath = () => `${loc.pathname.replace(/^\/admin/, '/admin') || '/admin/'}${loc.search}`
 
   const render = useCallback((html: string) => {
@@ -51,7 +52,7 @@ export default function AdminShell() {
           fd.forEach((v, k) => typeof v === 'string' && params.append(k, v))
           nav(`${action.pathname}?${params}`)
         } else {
-          void request(action.pathname + action.search, { method: 'POST', body: fd })
+          void requestRef.current(action.pathname + action.search, { method: 'POST', body: fd })
         }
       })
     }
@@ -69,7 +70,7 @@ export default function AdminShell() {
         if (!next.pathname.startsWith('/admin')) { nav(next.pathname); return }
         const target = next.pathname + next.search
         if (target !== djangoPath()) nav(target, { replace: init.method === 'POST' })
-        else await request(target, {}, hops + 1)
+        else await requestRef.current(target, {}, hops + 1)
         return
       }
       const type = res.headers.get('Content-Type') || ''
@@ -101,14 +102,17 @@ export default function AdminShell() {
     }
   }, [render, nav]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  requestRef.current = request
+
   useEffect(() => {
     if (LOCAL_BACKEND) void request(djangoPath())
   }, [loc.pathname, loc.search]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!LOCAL_BACKEND) {
-    window.location.href = ADMIN_URL
-    return null
-  }
+  useEffect(() => {
+    if (!LOCAL_BACKEND) window.location.replace(ADMIN_URL)
+  }, [])
+
+  if (!LOCAL_BACKEND) return null
 
   return (
     <div className="flex h-screen flex-col bg-white">

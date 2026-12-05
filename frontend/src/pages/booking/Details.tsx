@@ -257,7 +257,7 @@ export default function Details() {
         )}
       </div>
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white px-4 pb-[calc(env(safe-area-inset-bottom)+10px)] pt-2 md:hidden">
-        {allSaved && <p className="mb-2 text-center text-[10px] text-gray-500">By proceeding, you are agree to the <Link to="/page/terms" className="text-blue-700 underline">Terms of Service</Link> &amp; <Link to="/page/privacy" className="text-blue-700 underline">Privacy Policy</Link>.</p>}
+        {allSaved && <p className="mb-2 text-center text-[10px] text-gray-500">By proceeding, you agree to the <Link to="/page/terms" className="text-blue-700 underline">Terms of Service</Link> &amp; <Link to="/page/privacy" className="text-blue-700 underline">Privacy Policy</Link>.</p>}
         <div className="flex items-center justify-between">
           {allSaved ? (
             <span className="flex items-center gap-2 text-[14px]">

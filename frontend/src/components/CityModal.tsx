@@ -24,7 +24,7 @@ export default function CityModal() {
   const toast = useToast()
   const [q, setQ] = useState('')
   const [showAll, setShowAll] = useState(true)
-  const cities = data?.cities || []
+  const cities = useMemo(() => data?.cities || [], [data])
   const popular = cities.filter((c) => c.is_popular)
   const others = useMemo(
     () => cities.filter((c) => c.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name)),

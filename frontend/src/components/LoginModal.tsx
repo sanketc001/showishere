@@ -114,7 +114,7 @@ export default function LoginModal() {
     <Modal open={loginOpen} onClose={closeLogin} sheet className="md:max-w-[390px]">
       <div className="hidden rounded-b-[50%_28px] bg-[#e4f0fd] px-6 pb-8 pt-7 text-center md:block">
         <h2 className="text-lg">Get In</h2>
-        <p className="mt-1 text-xs text-gray-600">Lets explore the events with us</p>
+        <p className="mt-1 text-xs text-gray-600">Let&apos;s explore the events with us</p>
       </div>
       <div className="px-8 pb-6 pt-10 md:pt-8">
         {step !== 'choose' && (

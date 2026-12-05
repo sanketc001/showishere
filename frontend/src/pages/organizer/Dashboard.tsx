@@ -172,7 +172,7 @@ export default function Dashboard() {
               ))}
             </div>
           </Panel>
-          <Panel title="Tiket Sales Analytics">
+          <Panel title="Ticket Sales Analytics">
             <div className="h-72 px-2 pb-4 pt-2">
               <ResponsiveContainer>
                 <BarChart data={data.sales_by_day.days} barGap={2}>

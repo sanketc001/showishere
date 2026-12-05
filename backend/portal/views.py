@@ -112,7 +112,7 @@ def submit_kyc(request):
     org.refresh_from_db()
     missing = [
         label for field, label in [
-            ("name", "Organisation name"), ("pan_number", "PAN number"), ("state", "State"),
+            ("name", "Organization name"), ("pan_number", "PAN number"), ("state", "State"),
             ("contact_name", "Contact person name"), ("contact_email", "Contact email"),
             ("contact_phone", "Contact mobile"), ("bank_account_name", "Account holder name"),
             ("bank_account_number", "Account number"), ("bank_ifsc", "IFSC"),

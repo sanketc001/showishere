@@ -160,7 +160,7 @@ function MainSide({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="flex h-full flex-col px-3 py-6">
       <div className="px-4">
-        <h2 className="text-2xl font-medium text-gray-900">DashBoard</h2>
+        <h2 className="text-2xl font-medium text-gray-900">Dashboard</h2>
         <div className="mt-3 flex gap-3 text-xs text-gray-500">
           <Calendar4 className="mt-0.5" />
           <div>

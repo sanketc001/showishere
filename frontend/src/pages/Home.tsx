@@ -68,7 +68,7 @@ function NoEventHero({ cityName }: { cityName: string }) {
       <div className="relative hidden min-h-[350px] overflow-hidden rounded-2xl bg-white shadow-[0_8px_30px_rgba(30,42,120,0.10)] md:flex">
         <div className="relative w-[26px] shrink-0 bg-[#1a2aa8]">
           <span className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 -rotate-90 items-center gap-3 whitespace-nowrap text-[11px] font-medium tracking-[0.12em] text-white">
-            <StarFill size={9} className="rotate-90" /> RECOMENDED FOR YOU
+            <StarFill size={9} className="rotate-90" /> RECOMMENDED FOR YOU
           </span>
           <span className="absolute -left-[9px] top-10 h-[22px] w-[22px] rounded-full bg-page" />
           <span className="absolute -left-[9px] bottom-10 h-[22px] w-[22px] rounded-full bg-page" />
@@ -103,7 +103,7 @@ function NoEventHero({ cityName }: { cityName: string }) {
       {/* mobile */}
       <div className="space-y-3 md:hidden">
         <div className="relative overflow-hidden rounded-[18px] bg-white shadow-card">
-          <div className="flex h-6 items-center justify-center gap-2 bg-[#2a3fd0] text-[10px] tracking-wider text-white"><StarFill size={8} /> RECOMENDED FOR YOU</div>
+          <div className="flex h-6 items-center justify-center gap-2 bg-[#2a3fd0] text-[10px] tracking-wider text-white"><StarFill size={8} /> RECOMMENDED FOR YOU</div>
           <div className="px-6 pb-6 pt-8">
             <h1 className="text-[19px] font-bold leading-snug">Your next unforgettable experience is on its way.</h1>
             <p className="mt-4 text-[13px] text-gray-700">Stay tuned for what&apos;s coming to {cityName}.</p>
@@ -167,7 +167,7 @@ function Recommended({ city }: { city: string }) {
   return (
     <section className="pt-10 md:pt-16">
       <div className="mx-auto max-w-[920px] px-4 md:px-0">
-        <h2 className="text-[16px] font-medium md:text-[19px]">Recomanded Shows &amp; Events</h2>
+        <h2 className="text-[16px] font-medium md:text-[19px]">Recommended Shows &amp; Events</h2>
         <div className="mt-2 hidden gap-5 text-[13px] text-gray-700 md:flex">
           {TABS.map((t) => (
             <button key={t.key} onClick={() => setTab(t.key)} className={clsx('pb-1', tab === t.key ? 'border-b-2 border-accent font-medium text-accent' : 'hover:text-ink')}>{t.label}</button>

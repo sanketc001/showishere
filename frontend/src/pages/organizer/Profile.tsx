@@ -172,7 +172,7 @@ export default function Profile() {
             </div>
             {p.kyc_note && <p className="mb-4 rounded-md bg-red-50 p-3 text-sm text-red-600">{p.kyc_note}</p>}
             <div className="grid gap-6 sm:grid-cols-3">
-              <Info label="PAN holder type" value={p.is_individual ? 'Individual' : 'Organisation'} />
+              <Info label="PAN holder type" value={p.is_individual ? 'Individual' : 'Organization'} />
               <Info label="PAN number" value={p.pan_number ? `${p.pan_number.slice(0, 3)}••••${p.pan_number.slice(-3)}` : ''} />
               <Info label="GST number" value={p.gst_number || (p.gst_declaration ? 'Declaration accepted' : '')} />
               <Info label="Contact person" value={p.contact_name} />

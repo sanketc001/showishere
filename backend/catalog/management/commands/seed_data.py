@@ -15,8 +15,8 @@ CITIES = [
 CATEGORIES = [
     ("Music", "music", [("events", "Music Shows"), ("events", "Concerts"), ("activities", "Jamming")]),
     ("Performing Arts", "performing-arts", [
-        ("events", "Performance"), ("events", "Comedy Shows"), ("events", "Storytellings"),
-        ("dramas", "Theater"), ("dramas", "Play"), ("dramas", "Solo acting"), ("dramas", "Monodrame"),
+        ("events", "Performance"), ("events", "Comedy Shows"), ("events", "Storytelling"),
+        ("dramas", "Theater"), ("dramas", "Play"), ("dramas", "Solo acting"), ("dramas", "Monodrama"),
         ("dramas", "Theater festival"),
     ]),
     ("Conference", "conference", [("events", "Conferences"), ("events", "Seminar"), ("events", "Meetups")]),
@@ -87,7 +87,7 @@ EVENTS = [
     },
     {
         "title": "Gaaner Khata O Praner Kobita", "org": "bengal", "category": "Performing Arts",
-        "sub": ("events", "Storytellings"), "type": "Poetry & Music", "city": "Kolkata", "venue": "G D Birla Sabha Ghar",
+        "sub": ("events", "Storytelling"), "type": "Poetry & Music", "city": "Kolkata", "venue": "G D Birla Sabha Ghar",
         "address": "29, Ashutosh Chowdhury Ave, Ballygunge", "pin": "700019", "lat": 22.5265, "lng": 88.3647,
         "days": [0, 6], "time": "11:30", "end": "14:00", "extra_slot": (0, "14:30", "17:00"), "langs": "Bengali",
         "age": 8, "artists": ["Nila Ghosh", "Tara Banerjee", "Neel Basu"],
@@ -162,7 +162,7 @@ EVENTS = [
         "about": "A bold, contemporary staging of Tagore's 'Red Oleanders' – a parable about greed, power and the irrepressible human spirit.",
     },
     {
-        "title": "Ekla Cholo – A Monodrama", "org": "bengal", "category": "Performing Arts", "sub": ("dramas", "Monodrame"),
+        "title": "Ekla Cholo – A Monodrama", "org": "bengal", "category": "Performing Arts", "sub": ("dramas", "Monodrama"),
         "type": "Monodrama", "city": "Kolkata", "venue": "Academy of Fine Arts", "address": "2, Cathedral Rd", "pin": "700071",
         "lat": 22.5428, "lng": 88.3446, "days": [13], "time": "19:00", "end": "20:20", "langs": "Bengali, English",
         "age": 12, "artists": ["Pia Chatterjee"], "tickets": [("Regular", "", 350, 150)],
@@ -262,7 +262,7 @@ EXTRA_EVENTS = [
     },
     {
         "title": "Storytelling Circle – Season 2", "org": "bengal", "category": "Performing Arts",
-        "sub": ("events", "Storytellings"), "type": "Storytelling", "city": "Kolkata", "venue": "Oxford Bookstore",
+        "sub": ("events", "Storytelling"), "type": "Storytelling", "city": "Kolkata", "venue": "Oxford Bookstore",
         "days": [35], "time": "17:00", "end": "19:00", "langs": "English", "status": "draft", "tickets": [],
         "palette": "amber", "about": "",
     },

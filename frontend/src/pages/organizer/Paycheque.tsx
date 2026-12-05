@@ -56,7 +56,7 @@ export default function Paycheque() {
   })
 
   const toggleSort = (field: string) => { setSort(sort === field ? `-${field}` : field); setPage(1) }
-  const SortTh = ({ field, label, right }: { field: string; label: string; right?: boolean }) => (
+  const sortTh = (field: string, label: string, right = false) => (
     <th className={clsx('px-3 py-3 font-semibold', right && 'text-right')}>
       <button onClick={() => toggleSort(field)} className={clsx('inline-flex items-center gap-1.5', sort.replace('-', '') === field && 'text-accent')}>{label} <ArrowDownUp size={11} /></button>
     </th>
@@ -133,11 +133,11 @@ export default function Paycheque() {
           <table className={clsx('w-full min-w-[720px] text-left text-sm', txns.isFetching && 'opacity-60')}>
             <thead className="text-xs text-gray-800">
               <tr>
-                <SortTh field="created_at" label="Transaction Date" />
-                <SortTh field="category" label="Category" />
-                <SortTh field="txn_id" label="Transaction ID" />
-                <SortTh field="status" label="Status" />
-                <SortTh field="amount" label="Amount" right />
+                {sortTh('created_at', 'Transaction Date')}
+                {sortTh('category', 'Category')}
+                {sortTh('txn_id', 'Transaction ID')}
+                {sortTh('status', 'Status')}
+                {sortTh('amount', 'Amount', true)}
               </tr>
             </thead>
             <tbody>
