@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: showishere-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: ./build.sh
+    startCommand: gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 60
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DEBUG
+        value: "False"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: showishere-db
+          property: connectionString
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://sanketc001.github.io,http://localhost:5173
+      - key: FRONTEND_URL
+        value: https://sanketc001.github.io/showishere
+      - key: OTP_DEMO_MODE
+        value: "True"
+      - key: ADMIN_PASSWORD
+        sync: false
+
+databases:
+  - name: showishere-db
+    plan: free
+    databaseName: showishere
+    user: showishere

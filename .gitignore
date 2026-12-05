@@ -1,0 +1,5 @@
+ref_layout/
+references.md
+.claude/
+*.log
+.DS_Store

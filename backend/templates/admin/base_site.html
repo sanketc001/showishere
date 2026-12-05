@@ -1,0 +1,41 @@
+{% extends "admin/base.html" %}
+{% load static %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
+
+{% block extrahead %}
+<link rel="icon" href="{% static 'brand/logo.png' %}">
+<style>
+  :root, html[data-theme="light"] {
+    --primary: #0b4a9c;
+    --secondary: #0b4a9c;
+    --accent: #f5c518;
+    --primary-fg: #fff;
+    --header-color: #fff;
+    --header-branding-color: #fff;
+    --header-bg: #0b4a9c;
+    --header-link-color: #fff;
+    --breadcrumbs-bg: #2a3fd0;
+    --link-fg: #1f4fd8;
+    --link-hover-color: #0b4a9c;
+    --link-selected-fg: #0b4a9c;
+    --button-bg: #2a3fd0;
+    --button-hover-bg: #0b4a9c;
+    --default-button-bg: #0b4a9c;
+    --default-button-hover-bg: #072f66;
+    --selected-row: #eef4fd;
+  }
+  #branding h1 { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+  #branding h1 img { height: 34px; }
+  .module h2, .module caption, .inline-group h2 { background: #2a3fd0; }
+</style>
+{% endblock %}
+
+{% block branding %}
+<div id="site-name"><a href="{% url 'admin:index' %}" style="display:flex;align-items:center;gap:10px;"><img src="{% static 'brand/logo-invert.png' %}" alt="" style="height:34px">showishere <span style="opacity:.75;font-weight:400">admin</span></a></div>
+{% if user.is_anonymous %}
+  {% include "admin/color_theme_toggle.html" %}
+{% endif %}
+{% endblock %}
+
+{% block nav-global %}{% endblock %}

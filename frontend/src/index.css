@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Montserrat", "Inter", sans-serif;
+  --font-poppins: "Poppins", "Inter", sans-serif;
+
+  --color-brand: #0b4a9c;
+  --color-brand-dark: #072f66;
+  --color-primary: #2a3fd0;
+  --color-primary-dark: #1f2fa8;
+  --color-accent: #1a5ee8;
+  --color-accent-dark: #124bc0;
+  --color-sidebar: #1366e8;
+  --color-ink: #1f2937;
+  --color-muted: #6b7280;
+  --color-line: #e5e7eb;
+  --color-page: #f4f7fc;
+  --color-tint: #eef4fd;
+  --color-footer: #e8f1fd;
+  --color-help: #d5e5f9;
+  --color-band: #333333;
+  --color-slate-band: #6e8098;
+  --color-going: #2fa84f;
+  --color-hot: #e5322d;
+  --color-trend: #f5b301;
+
+  --shadow-card: 0 2px 10px rgba(15, 23, 42, 0.08);
+  --shadow-lift: 0 10px 30px rgba(15, 23, 42, 0.12);
+}
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; }
+  body { @apply bg-white text-ink antialiased; font-feature-settings: "cv11", "ss01"; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  input, select, textarea { @apply outline-none; }
+  ::selection { background: #c9dbff; }
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-colors disabled:opacity-50;
+}
+
+@layer components {
+  .container-page { @apply mx-auto w-full max-w-[1200px] px-4 md:px-6; }
+  .btn-primary { @apply btn bg-primary text-white hover:bg-primary-dark; }
+  .btn-accent { @apply btn bg-accent text-white hover:bg-accent-dark; }
+  .btn-brand { @apply btn bg-brand text-white hover:bg-brand-dark; }
+  .btn-outline { @apply btn border border-primary/40 bg-white text-primary hover:bg-tint; }
+  .btn-ghost { @apply btn text-ink hover:bg-gray-100; }
+  .btn-disabled { @apply bg-gray-200 text-white hover:bg-gray-200; }
+  .card { @apply rounded-xl bg-white shadow-card; }
+  .input { @apply w-full rounded-md border border-line bg-white px-3 py-2.5 text-sm placeholder:text-gray-400 focus:border-accent focus:ring-2 focus:ring-accent/15; }
+  .input-line { @apply w-full border-0 border-b border-gray-300 bg-transparent px-0 py-2 text-sm focus:border-accent; }
+  .label { @apply mb-1 block text-xs font-medium text-gray-700; }
+  .chip { @apply inline-flex items-center rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-700 transition hover:border-accent/50; }
+  .chip-active { @apply border-accent bg-tint text-accent; }
+  .ticket-notch { position: relative; }
+  .scrollbar-none { scrollbar-width: none; }
+  .scrollbar-none::-webkit-scrollbar { display: none; }
+}
+
+/* Perforated / notched ticket edges */
+.notch-x::before, .notch-x::after {
+  content: ""; position: absolute; width: 26px; height: 26px; border-radius: 9999px; background: var(--notch-bg, #f4f7fc);
+  top: 50%; transform: translateY(-50%); z-index: 2;
+}
+.notch-x::before { left: -13px; }
+.notch-x::after { right: -13px; }
+.perforated-bottom {
+  background-image: radial-gradient(circle at 6px 0, transparent 5px, #fff 5.5px);
+  background-size: 12px 8px; background-repeat: repeat-x; background-position: bottom;
+}
+.dash-v { background-image: linear-gradient(to bottom, rgba(255,255,255,.85) 50%, transparent 0); background-size: 2px 12px; background-repeat: repeat-y; }
+
+@keyframes pop { 0% { transform: scale(.6); opacity: 0 } 70% { transform: scale(1.08) } 100% { transform: scale(1); opacity: 1 } }
+.animate-pop { animation: pop .45s ease-out both; }
+@keyframes slide-up { from { transform: translateY(24px); opacity: 0 } to { transform: none; opacity: 1 } }
+.animate-slide-up { animation: slide-up .25s ease-out both; }
+@keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+.animate-fade { animation: fade-in .2s ease-out both; }
