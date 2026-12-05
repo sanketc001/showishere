@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { CheckLg, ChevronDown, ChevronUp, PencilFill, PeopleFill, PersonFillGear, Tag } from 'react-bootstrap-icons'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import Footer from '../../components/layout/Footer'
-import { ErrorState, Modal, PageLoader, Spinner } from '../../components/ui'
+import { ErrorState, IndiaFlag, Modal, PageLoader, Spinner } from '../../components/ui'
 import { api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { dateLong, inr2, time12 } from '../../lib/format'
@@ -30,7 +30,7 @@ function AttendeeForm({ value, onChange, errors, mobile = false }: { value: Atte
       <label className="block">
         <span className="text-[12.5px] text-gray-800">Contact Number <span className="text-red-500">*</span></span>
         <div className={clsx('flex items-center gap-2 border-b border-gray-300 focus-within:border-accent', err(value.phone.replace(/\D/g, '').length === 10) && '!border-red-400')}>
-          <span className="text-sm">🇮🇳 <span className="text-[10px] text-gray-500">▾</span></span>
+          <span className="text-sm"><IndiaFlag /> <span className="text-[10px] text-gray-500">▾</span></span>
           <input inputMode="numeric" autoComplete="tel-national" value={value.phone} onChange={(e) => onChange({ ...value, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} className="w-full bg-transparent py-2 text-sm" />
         </div>
       </label>

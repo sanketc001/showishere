@@ -6,7 +6,7 @@ import {
   People, Person, PlusLg, Trash,
 } from 'react-bootstrap-icons'
 import { Link } from 'react-router-dom'
-import { ErrorState, Modal, PageLoader, Spinner } from '../../../components/ui'
+import { ErrorState, Modal, PageLoader, Spinner, IndiaFlag } from '../../../components/ui'
 import { api } from '../../../lib/api'
 import { asset, clockTime, dateLong, time12 } from '../../../lib/format'
 import { useToast } from '../../../lib/toast'
@@ -144,7 +144,7 @@ function StaffTab({ ev, onNext }: { ev: OrgEvent; onNext: () => void }) {
             </label>
             <label className="mt-3 block"><span className="mb-1.5 block text-xs font-semibold">Mobile Number</span>
               <div className="flex items-center rounded-md border border-line focus-within:border-accent">
-                <span className="flex items-center gap-1.5 border-r border-line px-3 py-2 text-xs">🇮🇳 +91</span>
+                <span className="flex items-center gap-1.5 border-r border-line px-3 py-2 text-xs"><IndiaFlag /> +91</span>
                 <input className="w-full px-3 py-2 text-xs outline-none" inputMode="numeric" placeholder="Enter mobile number" value={f.phone} onChange={(e) => set('phone', e.target.value.replace(/\D/g, '').slice(0, 10))} />
               </div>
             </label>

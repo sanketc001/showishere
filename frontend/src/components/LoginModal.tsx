@@ -5,7 +5,7 @@ import { api, GOOGLE_CLIENT_ID } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useToast } from '../lib/toast'
 import type { User } from '../lib/types'
-import { Modal, OtpInput, Spinner } from './ui'
+import { IndiaFlag, Modal, OtpInput, Spinner } from './ui'
 
 type Step = 'choose' | 'email' | 'otp'
 
@@ -142,7 +142,7 @@ export default function LoginModal() {
             </div>
             <p className="my-5 text-center text-xs text-gray-500">OR</p>
             <form onSubmit={(e) => { e.preventDefault(); if (phoneValid) send('phone') }} className="flex h-11 items-center rounded border border-gray-400">
-              <span className="flex items-center gap-2 border-r border-gray-300 px-3 text-sm"><span className="text-base">🇮🇳</span>+91</span>
+              <span className="flex items-center gap-2 border-r border-gray-300 px-3 text-sm"><IndiaFlag />+91</span>
               <input
                 inputMode="numeric"
                 value={phone}
