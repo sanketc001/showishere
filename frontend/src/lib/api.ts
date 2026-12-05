@@ -1,4 +1,12 @@
-export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '')
+import { bridgeFetch, LOCAL_ORIGIN } from './local/bridge'
+
+const REMOTE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
+/** No API URL configured: the Django backend runs inside the browser (WebAssembly). */
+export const LOCAL_BACKEND = !REMOTE || REMOTE === 'local'
+export const API_URL = LOCAL_BACKEND ? LOCAL_ORIGIN : REMOTE
+const http: (url: string, init?: RequestInit) => Promise<Response> = LOCAL_BACKEND ? bridgeFetch : (url, init) => fetch(url, init)
+/** Where the Django admin lives: the in-app shell when local, the API host otherwise. */
+export const ADMIN_URL = LOCAL_BACKEND ? `${import.meta.env.BASE_URL}admin/` : `${REMOTE}/admin/`
 export const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
 
 const ACCESS = 'sih_access'
@@ -51,7 +59,7 @@ let refreshing: Promise<boolean> | null = null
 async function refreshAccess(): Promise<boolean> {
   const refresh = tokens.refresh
   if (!refresh) return false
-  refreshing ??= fetch(`${API_URL}/api/auth/refresh`, {
+  refreshing ??= http(`${API_URL}/api/auth/refresh`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refresh }),
@@ -86,7 +94,7 @@ export async function api<T = any>(path: string, opts: Options = {}, retry = tru
   }
   let res: Response
   try {
-    res = await fetch(`${API_URL}/api${path}`, {
+    res = await http(`${API_URL}/api${path}`, {
       method: opts.method || (opts.body !== undefined ? 'POST' : 'GET'),
       headers,
       body: opts.body === undefined ? undefined : isForm ? (opts.body as FormData) : JSON.stringify(opts.body),

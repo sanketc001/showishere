@@ -24,3 +24,7 @@ dist-ssr
 *.sw?
 
 .env
+
+# generated in CI by backend/build_browser_bundle.py
+public/py/
+public/django-static/

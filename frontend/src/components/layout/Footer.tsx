@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowUp, Dash, Envelope, Facebook, Instagram, Plus, Send, Telephone, TelephoneFill, Twitter, Whatsapp, Youtube } from 'react-bootstrap-icons'
 import { Link, useNavigate } from 'react-router-dom'
-import { api } from '../../lib/api'
+import { ADMIN_URL, api, LOCAL_BACKEND } from '../../lib/api'
 import { useCity } from '../../lib/city'
 import { asset } from '../../lib/format'
 import { useToast } from '../../lib/toast'
@@ -183,6 +183,7 @@ export default function Footer({ showPartner = true }: { showPartner?: boolean }
             <span className="text-ink">ShowIsHere © 2026 &nbsp;— All rights reserved.</span> By using our platform, you agree to our{' '}
             <Link to="/page/terms" className="text-gray-700 hover:underline">Terms of use</Link>, <Link to="/page/privacy" className="text-gray-700 hover:underline">Privacy Policy</Link>, and{' '}
             <Link to="/page/refund" className="text-gray-700 hover:underline">Refund Policy</Link>.
+            {' '}{LOCAL_BACKEND ? <Link to="/admin/" className="ml-2 text-gray-400 hover:text-ink">Admin</Link> : <a href={ADMIN_URL} className="ml-2 text-gray-400 hover:text-ink">Admin</a>}
           </p>
         </div>
 

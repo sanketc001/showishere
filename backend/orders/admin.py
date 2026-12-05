@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import admin, messages
 from django.utils import timezone
 
@@ -18,7 +19,7 @@ class OrderAdmin(admin.ModelAdmin):
     list_filter = ("status", "payment_method", "is_offline", "event__city")
     search_fields = ("booking_id", "buyer_name", "buyer_email", "buyer_phone", "event__title")
     readonly_fields = ("booking_id", "created_at", "paid_at", "payment_ref")
-    autocomplete_fields = ("event", "user")
+    autocomplete_fields = () if settings.BROWSER_RUNTIME else ("event", "user")
     inlines = [TicketInline]
     date_hierarchy = "created_at"
     actions = ["resend", "mark_refunded"]

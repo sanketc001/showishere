@@ -4,6 +4,7 @@ import { PageLoader } from './components/ui'
 import SiteLayout from './components/layout/SiteLayout'
 import LoginModal from './components/LoginModal'
 import CityModal from './components/CityModal'
+import BootScreen from './components/BootScreen'
 import Home from './pages/Home'
 
 const Listing = lazy(() => import('./pages/Listing'))
@@ -20,6 +21,7 @@ const Payment = lazy(() => import('./pages/booking/Payment'))
 const Confirmation = lazy(() => import('./pages/booking/Confirmation'))
 const OrganizerApp = lazy(() => import('./pages/organizer/OrganizerApp'))
 const CheckinApp = lazy(() => import('./pages/checkin/CheckinApp'))
+const AdminShell = lazy(() => import('./pages/AdminShell'))
 
 function ScrollTop() {
   const { pathname } = useLocation()
@@ -54,10 +56,12 @@ export default function App() {
           <Route path="booking/:bookingId" element={<Confirmation />} />
           <Route path="organizer/*" element={<OrganizerApp />} />
           <Route path="checkin/*" element={<CheckinApp />} />
+          <Route path="admin/*" element={<AdminShell />} />
         </Routes>
       </Suspense>
       <LoginModal />
       <CityModal />
+      <BootScreen />
     </>
   )
 }

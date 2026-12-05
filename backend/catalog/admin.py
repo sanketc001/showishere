@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import admin, messages
 from django.utils import timezone
 from django.utils.html import format_html
@@ -137,7 +138,8 @@ class EventAdmin(admin.ModelAdmin):
     list_filter = ("status", "is_promoted", "is_featured", "city", "category", "subcategory__section", "setting", "is_free")
     list_editable = ("is_promoted", "is_featured")
     search_fields = ("title", "venue_name", "organizer__name", "slug")
-    autocomplete_fields = ("organizer", "artists")
+    autocomplete_fields = () if settings.BROWSER_RUNTIME else ("organizer", "artists")
+    filter_horizontal = ("artists",) if settings.BROWSER_RUNTIME else ()
     readonly_fields = ("views", "created_at", "updated_at", "published_at")
     inlines = [SlotInline, TicketTypeInline, DiscountInline]
     actions = ["approve", "reject", "mark_completed", "promote", "unpromote"]
