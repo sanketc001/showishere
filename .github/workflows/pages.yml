@@ -9,6 +9,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
 
 concurrency:
   group: pages
@@ -52,6 +53,17 @@ jobs:
           npm run build
           cp dist/index.html dist/404.html
           touch dist/.nojekyll
+          echo "$GITHUB_SHA" > dist/version.txt
+      - name: Keep earlier test reports on the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash e2e/ci/fetch_reports.sh frontend/dist/reports
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: frontend/dist
+          retention-days: 1
+          include-hidden-files: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: frontend/dist
@@ -62,6 +74,103 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # Runs every BDD scenario in e2e/features against the site that was just deployed,
+  # then publishes the report (steps, screenshots, videos) at <site>/reports/.
+  e2e:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment:
+      name: github-pages
+      url: ${{ needs.deploy.outputs.page_url }}reports/latest/
+    env:
+      SITE_URL: ${{ needs.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: e2e/requirements.txt
+      - name: Install test tools
+        run: |
+          pip install -r e2e/requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Wait for the new build to be live
+        run: bash e2e/ci/wait_for_deploy.sh "$SITE_URL" "$GITHUB_SHA"
+
+      - name: Run BDD scenarios against the live site
+        id: tests
+        working-directory: e2e
+        env:
+          E2E_BASE_URL: ${{ needs.deploy.outputs.page_url }}
+          E2E_ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD || 'ShowIsHere@2026' }}
+        run: |
+          set +e
+          python -m pytest -n 4 --junitxml=results/junit.xml
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Build the report
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          short="${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
+          bash e2e/ci/fetch_reports.sh reports
+          python e2e/report/build_report.py run --results e2e/results --out "reports/runs/$short" \
+            --sha "$GITHUB_SHA" --message "$(git log -1 --format=%s)" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --site-url "$SITE_URL"
+          python e2e/report/build_report.py index --reports reports --keep 20 --keep-media 3 \
+            --repo-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          echo "REPORT_PATH=reports/runs/$short/" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-reports
+          path: reports
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-results-raw
+          path: e2e/results
+          retention-days: 14
+
+      - name: Add the report to the site
+        if: always()
+        uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: site
+      - if: always()
+        run: |
+          rm -rf site/reports
+          cp -r reports site/reports
+      - uses: actions/upload-pages-artifact@v3
+        if: always()
+        with:
+          name: github-pages-e2e
+          path: site
+      - name: Publish the report
+        if: always()
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-e2e
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "### End-to-end tests" >> "$GITHUB_STEP_SUMMARY"
+          echo "Report: ${SITE_URL}${REPORT_PATH}" >> "$GITHUB_STEP_SUMMARY"
+          echo "All runs: ${SITE_URL}reports/" >> "$GITHUB_STEP_SUMMARY"
+      - name: Fail the job if a scenario failed
+        if: steps.tests.outputs.code != '0'
+        run: |
+          echo "Some scenarios failed - see ${SITE_URL}${REPORT_PATH}"
+          exit 1

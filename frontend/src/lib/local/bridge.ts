@@ -15,6 +15,8 @@ const JAR_KEY = 'sih_cookies'
 
 function emit(s: Status) {
   status = s
+  // Read by the end-to-end tests to know when the in-browser server can take requests.
+  document.documentElement.dataset.backend = s.error ? 'error' : s.progress >= 100 ? 'ready' : 'booting'
   listeners.forEach((l) => l(s))
 }
 

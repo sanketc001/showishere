@@ -4,6 +4,7 @@ const REMOTE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 /** No API URL configured: the Django backend runs inside the browser (WebAssembly). */
 export const LOCAL_BACKEND = !REMOTE || REMOTE === 'local'
 export const API_URL = LOCAL_BACKEND ? LOCAL_ORIGIN : REMOTE
+if (!LOCAL_BACKEND) document.documentElement.dataset.backend = 'remote'
 const http: (url: string, init?: RequestInit) => Promise<Response> = LOCAL_BACKEND ? bridgeFetch : (url, init) => fetch(url, init)
 /** Where the Django admin lives: the in-app shell when local, the API host otherwise. */
 export const ADMIN_URL = LOCAL_BACKEND ? `${import.meta.env.BASE_URL}admin/` : `${REMOTE}/admin/`
