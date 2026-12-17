@@ -4,7 +4,7 @@ import { Area, AreaChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, R
 import { Avatar, ErrorState, PageLoader } from '../../../components/ui'
 import { api } from '../../../lib/api'
 import { inr } from '../../../lib/format'
-import { useEventId } from '../shared'
+import { eventMode, FrozenNotice, useEventId, useOrgEvent } from '../shared'
 
 type Overview = {
   event: { id: number; title: string; status: string }
@@ -53,11 +53,14 @@ const spark = (vals: number[]) => vals.map((v, i) => ({ i, v }))
 export default function EventOverview() {
   const id = useEventId()
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['org', 'event-overview', id], queryFn: () => api<Overview>(`/org/events/${id}/overview`) })
+  const { data: ev } = useOrgEvent(id)
   if (isLoading) return <PageLoader />
   if (error || !data) return <ErrorState message={(error as Error)?.message || 'Could not load overview'} onRetry={refetch} />
   const t = data.sale_trend
   const catData = [{ name: 'Online', value: data.category.online }, { name: 'Offline', value: data.category.offline }]
   return (
+    <>
+    {ev && <FrozenNotice mode={eventMode(ev)} />}
     <div className="grid gap-5 xl:grid-cols-[1.75fr_1fr_1fr]">
       <Card title="Sale Trend" className="xl:col-span-1">
         <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
@@ -159,5 +162,6 @@ export default function EventOverview() {
         <div className="mt-4 h-1.5 rounded-full bg-gray-100"><div className="h-full rounded-full bg-pink-600" style={{ width: `${data.goal.goal ? Math.min(100, (data.goal.sold * 100) / data.goal.goal) : 0}%` }} /></div>
       </Card>
     </div>
+    </>
   )
 }

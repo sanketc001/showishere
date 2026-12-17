@@ -162,3 +162,7 @@ LOGGING = {
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": "INFO"},
 }
+
+# Where admin notifications (new KYC, event submitted, cancellation requests) are emailed.
+ADMIN_NOTIFY_EMAIL = os.environ.get("ADMIN_NOTIFY_EMAIL", "showishereofficial@gmail.com")
+SITE_URL = os.environ.get("SITE_URL", "https://www.showishere.com")

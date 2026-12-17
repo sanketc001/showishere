@@ -34,12 +34,17 @@ def _fmt_slot(order):
 
 
 def order_pdf(order):
+    return tickets_pdf(list(order.tickets.select_related("ticket_type", "order", "order__event").exclude(status="cancelled")))
+
+
+def tickets_pdf(tickets):
+    """One page per ticket; tickets may come from different orders (e.g. all offline tickets of an event)."""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     width, height = A4
-    event = order.event
-    tickets = list(order.tickets.select_related("ticket_type").exclude(status="cancelled"))
     for i, t in enumerate(tickets):
+        order = t.order
+        event = order.event
         if i:
             c.showPage()
         # header band
@@ -117,7 +122,7 @@ def order_pdf(order):
             c.drawString(20 * mm, ny, n)
             ny -= 5 * mm
     if not tickets:
-        c.drawString(20 * mm, height - 30 * mm, "No active tickets on this booking.")
+        c.drawString(20 * mm, height - 30 * mm, "No active tickets.")
     c.save()
     return buf.getvalue()
 

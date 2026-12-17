@@ -1,14 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
 import { useEffect, useState } from 'react'
-import { CheckLg, ChevronLeft } from 'react-bootstrap-icons'
+import { CheckLg } from 'react-bootstrap-icons'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ErrorState, PageLoader, Spinner } from '../../../components/ui'
+import { ErrorState, Modal, PageLoader, Spinner } from '../../../components/ui'
 import { api } from '../../../lib/api'
 import { useToast } from '../../../lib/toast'
+import { PortalHeaderCenter } from '../layout'
 import { KycNotice, orgKeys, useOrgEvent, useOrgProfile } from '../shared'
 import type { OrgEvent } from '../types'
-import { StepArtists, StepContact, StepDetails, StepFeatures, StepTickets, StepTitle, StepVenue, type FooterArgs, type StepProps } from './steps'
+import {
+  EventPreview, StepArtists, StepContact, StepDetails, StepFeatures, StepTickets, StepTitle, StepVenue, type FooterArgs, type StepProps,
+} from './steps'
 
 const STEPS: { key: string; label: string; title: string; sub: string; C: (p: StepProps) => React.ReactElement }[] = [
   { key: 'details', label: 'Event Details', title: 'Event Details', sub: 'Tell us what makes your event special.', C: StepDetails },
@@ -19,6 +22,35 @@ const STEPS: { key: string; label: string; title: string; sub: string; C: (p: St
   { key: 'contact', label: 'Event Contact', title: 'Event Contact', sub: 'Who should attendees reach out to?', C: StepContact },
 ]
 
+const scrollTop = () => document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' })
+
+function StepTabs({ step, reachable, onPick, className = '' }: { step: number; reachable: (i: number) => boolean; onPick: (i: number) => void; className?: string }) {
+  return (
+    <nav className={clsx('scrollbar-none flex items-center gap-1 overflow-x-auto', className)} aria-label="Event steps">
+      {STEPS.map((s, i) => {
+        const done = i < step
+        return (
+          <button
+            key={s.key}
+            type="button"
+            disabled={!reachable(i)}
+            onClick={() => onPick(i)}
+            className={clsx(
+              'flex shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-xs transition disabled:cursor-default',
+              i === step ? 'border-l-[3px] border-accent bg-tint font-semibold text-accent' : done ? 'text-gray-600 hover:bg-gray-50' : 'text-gray-400',
+            )}
+          >
+            <span className={clsx('grid h-5 w-5 place-items-center rounded-full text-[10px] font-semibold', i === step ? 'bg-accent text-white' : 'bg-gray-100 text-gray-400')}>
+              {done ? <CheckLg size={10} /> : String(i + 1).padStart(2, '0')}
+            </span>
+            {s.label}
+          </button>
+        )
+      })}
+    </nav>
+  )
+}
+
 export default function EventWizard() {
   const { id } = useParams()
   const eventId = id ? Number(id) : undefined
@@ -26,7 +58,8 @@ export default function EventWizard() {
   const { data: profile } = useOrgProfile()
   const [ev, setEv] = useState<OrgEvent | null>(null)
   const [step, setStep] = useState(0)
-  const [busy, setBusy] = useState<'' | 'draft' | 'next'>('')
+  const [busy, setBusy] = useState<'' | 'draft' | 'next' | 'submit'>('')
+  const [preview, setPreview] = useState(false)
   const navigate = useNavigate()
   const toast = useToast()
   const qc = useQueryClient()
@@ -44,7 +77,7 @@ export default function EventWizard() {
     return (
       <div className="card mx-auto max-w-lg p-8 text-center">
         <p className="font-medium">This event has already been submitted.</p>
-        <p className="mt-1 text-sm text-muted">Use the event dashboard to edit details.</p>
+        <p className="mt-1 text-sm text-muted">Use the event dashboard to view or edit details.</p>
         <Link to={`/organizer/events/${ev.id}/details`} className="btn-accent mt-4">Open event details</Link>
       </div>
     )
@@ -63,34 +96,45 @@ export default function EventWizard() {
     }
   }
 
+  const goTo = (i: number) => { setStep(i); scrollTop() }
+  const last = step === STEPS.length - 1
+
+  const submit = async () => {
+    if (!ev) return
+    setBusy('submit')
+    try {
+      const sub = await api<OrgEvent>(`/org/events/${ev.id}/submit`, { method: 'POST' })
+      qc.setQueryData(orgKeys.event(sub.id), sub)
+      qc.invalidateQueries({ queryKey: orgKeys.events })
+      setPreview(false)
+      toast('Event submitted for approval')
+      navigate('/organizer/events')
+    } catch (e) { toast((e as Error).message, 'error') } finally { setBusy('') }
+  }
+
   const footer = ({ valid, save }: FooterArgs) => {
-    const last = step === STEPS.length - 1
     const run = async (kind: 'draft' | 'next') => {
       setBusy(kind)
       try {
         const saved = await save()
         if (kind === 'draft') {
-          await bumpStep(saved, step + 1)
+          // Save as Draft keeps the organizer in the wizard and moves on to the next tab.
+          await bumpStep(saved, Math.min(STEPS.length, step + 2))
           toast('Saved as draft')
-          navigate('/organizer/events')
+          if (!last) goTo(step + 1)
         } else if (last) {
-          const sub = await api<OrgEvent>(`/org/events/${saved.id}/submit`, { method: 'POST' })
-          qc.setQueryData(orgKeys.event(sub.id), sub)
-          qc.invalidateQueries({ queryKey: orgKeys.events })
-          toast('Event submitted for approval')
-          navigate('/organizer/events')
+          setPreview(true)
         } else {
           await bumpStep(saved, step + 2)
-          setStep(step + 1)
-          window.scrollTo({ top: 0, behavior: 'smooth' })
+          goTo(step + 1)
         }
       } catch (e) {
         toast((e as Error).message, 'error')
       } finally { setBusy('') }
     }
     return (
-      <div className="mt-10 flex flex-wrap items-center justify-center gap-3 border-t border-gray-100 pt-6">
-        <button className="btn-ghost border border-gray-200" disabled={step === 0 || !!busy} onClick={() => setStep(step - 1)}>Back</button>
+      <div className="sticky bottom-0 z-10 -mx-5 mt-10 flex flex-wrap items-center justify-center gap-3 border-t border-gray-100 bg-white/95 px-5 py-4 backdrop-blur md:-mx-10">
+        <button className="btn-ghost border border-gray-200" disabled={step === 0 || !!busy} onClick={() => goTo(step - 1)}>Back</button>
         <button className="btn-outline" disabled={!!busy || (!ev && !valid)} onClick={() => run('draft')}>{busy === 'draft' ? <Spinner className="h-4 w-4" /> : 'Save as Draft'}</button>
         <button className={clsx('btn min-w-36', valid ? 'bg-accent text-white hover:bg-accent-dark' : 'bg-gray-300 text-white')} disabled={!valid || !!busy} onClick={() => run('next')}>
           {busy === 'next' ? <Spinner className="h-4 w-4" /> : last ? 'Submit' : STEPS[step + 1].label}
@@ -101,33 +145,26 @@ export default function EventWizard() {
 
   const S = STEPS[step]
   const maxReach = ev ? Math.max(1, ev.wizard_step || 1) : 1
+  const reachable = (i: number) => !!ev && !busy && i < Math.max(maxReach, step + 1)
   return (
     <div>
-      <Link to="/organizer/events" className="mb-4 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-ink"><ChevronLeft size={12} /> My events</Link>
-      <div className="scrollbar-none mb-6 flex gap-2 overflow-x-auto border-b border-gray-200 pb-3">
-        {STEPS.map((s, i) => {
-          const reachable = !!ev && i < Math.max(maxReach, step + 1)
-          const done = i < step
-          return (
-            <button
-              key={s.key}
-              disabled={!reachable || !!busy}
-              onClick={() => setStep(i)}
-              className={clsx('flex shrink-0 items-center gap-2 rounded-md px-3 py-1.5 text-xs transition', i === step ? 'border-l-4 border-accent bg-tint font-semibold text-accent' : done ? 'text-gray-600' : 'text-gray-400')}
-            >
-              <span className={clsx('grid h-5 w-5 place-items-center rounded-full text-[10px] font-semibold', i === step ? 'bg-accent text-white' : done ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-400')}>
-                {done ? <CheckLg size={10} /> : String(i + 1).padStart(2, '0')}
-              </span>
-              {s.label}
-            </button>
-          )
-        })}
-      </div>
-      <div className="card mx-auto max-w-4xl p-5 md:p-10">
+      <PortalHeaderCenter><StepTabs step={step} reachable={reachable} onPick={goTo} /></PortalHeaderCenter>
+      <StepTabs step={step} reachable={reachable} onPick={goTo} className="mb-5 border-b border-gray-200 pb-3 lg:hidden" />
+      <div className="card mx-auto max-w-4xl px-5 pt-5 md:px-10 md:pt-10">
         <StepTitle title={S.title} sub={S.sub} />
-        {step === STEPS.length - 1 && profile && profile.kyc_status !== 'approved' && <div className="mb-6"><KycNotice status={profile.kyc_status} /></div>}
+        {last && profile && profile.kyc_status !== 'approved' && <div className="mb-6"><KycNotice status={profile.kyc_status} /></div>}
         <S.C key={`${S.key}-${ev?.id ?? 'new'}`} ev={ev} onSaved={onSaved} footer={footer} />
       </div>
+      <Modal open={preview} onClose={() => !busy && setPreview(false)} title="Preview your event" className="max-w-3xl">
+        <div className="p-5 md:p-7">
+          <p className="mb-5 rounded-md bg-tint px-3 py-2 text-xs text-accent">Check everything once more. After you submit, the event is locked until our team approves it.</p>
+          {ev && <EventPreview ev={ev} />}
+          <div className="sticky bottom-0 -mx-5 flex justify-end gap-3 border-t border-gray-100 bg-white px-5 py-4 md:-mx-7">
+            <button className="btn-ghost border border-gray-200" disabled={!!busy} onClick={() => setPreview(false)}>Edit</button>
+            <button className="btn-accent min-w-36" disabled={!!busy} onClick={submit}>{busy === 'submit' ? <Spinner className="h-4 w-4" /> : 'Submit for approval'}</button>
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }

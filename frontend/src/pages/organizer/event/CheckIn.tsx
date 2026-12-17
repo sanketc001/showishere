@@ -10,14 +10,14 @@ import { ErrorState, Modal, PageLoader, Spinner, IndiaFlag } from '../../../comp
 import { api } from '../../../lib/api'
 import { asset, clockTime, dateLong, time12 } from '../../../lib/format'
 import { useToast } from '../../../lib/toast'
-import { Tabs, TicketPill, useEventId, useOrgEvent } from '../shared'
+import { eventMode, FrozenNotice, Tabs, TicketPill, useEventId, useOrgEvent } from '../shared'
 import type { Gate, OrgEvent, Staff } from '../types'
 
 type Tab = 'gates' | 'staff' | 'overview'
 type Overview = {
   stats: {
     total: number; checked_in: number; percent: number; last_hour: number; remaining: number; online: number; offline: number
-    gates: { id: number; name: string; assigned: number; checked_in: number; percent: number; staff: number; active: number }[]
+    gates: { id: number; name: string; assigned: number; checked_in: number; percent: number; staff: number; active: number; online?: boolean }[]
   }
   live: { time: string; name: string; phone: string; gate: string; staff: string; ticket_type: string; mode: string }[]
   staff: Staff[]
@@ -279,12 +279,12 @@ function OverviewTab({ ev }: { ev: OrgEvent }) {
           <div className="mt-3 flex justify-between rounded-md bg-tint px-3 py-2 text-[10px]"><span className="flex items-center gap-1 text-accent"><People /> {s.total.toLocaleString('en-IN')} attendees synced</span><span className="text-gray-400">Updated {clockTime(data.synced_at)}</span></div>
           <div className="mt-2 divide-y divide-gray-100">
             {s.gates.map((g) => {
-              const live = g.active > 0
+              const live = g.online ?? g.active > 0
               return (
                 <div key={g.id} className="flex items-center gap-3 py-3">
                   <span className={clsx('h-2.5 w-2.5 rounded-full', live ? 'bg-green-500' : 'bg-gray-400')} />
                   <div className="flex-1"><p className="text-xs font-semibold">{g.name}</p><p className="text-[10px] text-gray-500">{g.staff} Staff{g.staff !== 1 ? 's' : ''} &nbsp;{g.active} Active</p></div>
-                  <span className={clsx('text-[10px]', live ? 'text-green-600' : 'text-gray-500')}>{live ? 'Live' : 'Offline'}</span>
+                  <span className={clsx('text-[10px] font-medium', live ? 'text-green-600' : 'text-gray-500')}>{live ? 'Online' : 'Offline'}</span>
                 </div>
               )
             })}
@@ -295,10 +295,10 @@ function OverviewTab({ ev }: { ev: OrgEvent }) {
           <h3 className="text-base">Live Staffs</h3>
           <div className="mt-3 space-y-2">
             {data.staff.map((st) => (
-              <button key={st.id} onClick={() => setStaffOpen(st)} className={clsx('flex w-full items-center gap-3 rounded-md px-4 py-2.5 text-left', st.is_online ? 'bg-gray-50' : 'bg-gray-200/70 text-gray-500')}>
-                <span className={clsx('h-2.5 w-2.5 rounded-full', st.is_online ? 'bg-green-500' : 'bg-gray-900')} />
+              <button key={st.id} onClick={() => setStaffOpen(st)} className={clsx('flex w-full items-center gap-3 rounded-md px-4 py-2.5 text-left', st.is_online ? 'bg-green-50' : 'bg-gray-100 text-gray-500')}>
+                <span className={clsx('h-2.5 w-2.5 rounded-full', st.is_online ? 'bg-green-500' : 'bg-gray-400')} />
                 <div className="flex-1"><p className="text-xs">{st.name}</p><p className="text-[10px] font-semibold">{st.gate_name || 'All gates'}</p></div>
-                <span className={clsx('flex items-center gap-1 text-[10px]', st.is_online ? 'text-green-600' : 'text-gray-500')}>{st.is_online ? 'Live' : 'Offline'} <ChevronRight size={8} /></span>
+                <span className={clsx('flex items-center gap-1 text-[10px]', st.is_online ? 'text-green-600' : 'text-gray-500')}>{st.is_online ? 'Online' : 'Offline'} <ChevronRight size={8} /></span>
               </button>
             ))}
             {!data.staff.length && <p className="py-3 text-center text-xs text-gray-400">No staff assigned.</p>}
@@ -327,8 +327,12 @@ export default function CheckIn() {
   if (isLoading) return <PageLoader />
   if (error || !ev) return <ErrorState message={(error as Error)?.message || 'Event not found'} onRetry={refetch} />
   const slot = ev.slots[0]
+  const mode = eventMode(ev)
+  if (mode === 'closed') return <div><h1 className="mb-4 text-2xl font-semibold text-gray-800">Check In</h1><FrozenNotice mode={mode} /></div>
+  const locked = mode === 'pending'
   return (
     <div>
+      <FrozenNotice mode={mode} />
       <div className="flex flex-wrap items-center gap-5">
         <img src={ev.thumbnail || ev.banner || asset('brand/logo.png')} alt="" className="h-16 w-24 rounded-md object-cover" />
         <div>
@@ -344,8 +348,10 @@ export default function CheckIn() {
       </div>
       <Tabs className="mt-6" value={tab} onChange={setTab} tabs={[{ value: 'gates', label: 'Set up gates' }, { value: 'staff', label: 'Assign staff' }, { value: 'overview', label: 'Overview' }]} />
       <div className="mt-6">
-        {tab === 'gates' && <GatesTab ev={ev} onNext={() => setTab('staff')} />}
-        {tab === 'staff' && <StaffTab ev={ev} onNext={() => setTab('overview')} />}
+        <fieldset disabled={locked} className={clsx('min-w-0', locked && 'opacity-70')}>
+          {tab === 'gates' && <GatesTab ev={ev} onNext={() => setTab('staff')} />}
+          {tab === 'staff' && <StaffTab ev={ev} onNext={() => setTab('overview')} />}
+        </fieldset>
         {tab === 'overview' && <OverviewTab ev={ev} />}
       </div>
     </div>

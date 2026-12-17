@@ -1,9 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { ExclamationCircle, Eye, EyeSlash, GearFill, PatchCheckFill, PersonLinesFill, ShieldCheck, XLg } from 'react-bootstrap-icons'
-import { useNavigate } from 'react-router-dom'
+import { Download, ExclamationCircle, Eye, EyeSlash, FileEarmarkText, GearFill, PatchCheckFill, PersonLinesFill, ShieldCheck, XLg } from 'react-bootstrap-icons'
+import { Navigate } from 'react-router-dom'
 import { Avatar, ErrorState, PageLoader, Spinner } from '../../components/ui'
-import { api } from '../../lib/api'
+import { api, download } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { useToast } from '../../lib/toast'
 import { STATES } from './Kyc'
@@ -16,7 +16,10 @@ const KYC_LABEL: Record<string, { text: string; cls: string }> = {
   pending: { text: 'KYC In progress', cls: 'bg-amber-50 text-amber-600' },
   rejected: { text: 'KYC Rejected', cls: 'bg-red-50 text-red-600' },
   not_submitted: { text: 'KYC Pending', cls: 'bg-gray-100 text-gray-600' },
+  resubmit: { text: 'KYC Changes requested', cls: 'bg-red-50 text-red-600' },
 }
+
+const fmtDate = (v?: string | null) => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 
 function Info({ label, value }: { label: string; value?: string | null }) {
   return (
@@ -63,7 +66,7 @@ function PasswordSetting() {
 
 function EditForm({ profile, onDone }: { profile: OrgProfile; onDone: () => void }) {
   const [f, setF] = useState({
-    name: profile.name, website: profile.website, country: profile.country, state: profile.state, city: profile.city,
+    name: profile.name, website: profile.website, address: profile.address, state: profile.state, city: profile.city,
     about: profile.about, facebook: profile.facebook, twitter: profile.twitter, linkedin: profile.linkedin, instagram: profile.instagram,
   })
   const [logo, setLogo] = useState<File | null>(null)
@@ -95,7 +98,7 @@ function EditForm({ profile, onDone }: { profile: OrgProfile; onDone: () => void
       <div className="grid gap-4 md:grid-cols-2">
         {input('name', 'Organization Name')}
         {input('website', 'Website URL', 'url')}
-        {input('country', 'Country')}
+        {input('address', 'Address')}
         <label className="block"><span className="label">State</span>
           <select className="input" value={f.state} onChange={(e) => set('state', e.target.value)}><option value="">Select state</option>{STATES.map((s) => <option key={s}>{s}</option>)}</select>
         </label>
@@ -121,16 +124,21 @@ export default function Profile() {
   const [tab, setTab] = useState<Tab>('personal')
   const [editing, setEditing] = useState(false)
   const [banner, setBanner] = useState(true)
-  const navigate = useNavigate()
+  const toast = useToast()
   if (isLoading) return <PageLoader />
   if (error || !p) return <ErrorState message={(error as Error)?.message || 'Could not load profile'} onRetry={refetch} />
-  const kyc = KYC_LABEL[p.kyc_status]
+  // New organizers must submit KYC before they can open their profile.
+  if (p.kyc_status === 'not_submitted' || p.kyc_status === 'resubmit' || p.kyc_status === 'rejected') return <Navigate to="/organizer/kyc" replace />
+  const kyc = KYC_LABEL[p.kyc_status] || KYC_LABEL.not_submitted
+  const pdf = async () => {
+    try { await download('/org/kyc/agreement.pdf', 'ShowIsHere-Agreement.pdf') } catch (e) { toast((e as Error).message, 'error') }
+  }
   const nav: [Tab, string, React.ReactNode][] = [['personal', 'Personal Details', <PersonLinesFill key="p" />], ['kyc', 'KYC Details', <ShieldCheck key="k" />], ['setting', 'Setting', <GearFill key="s" />]]
   return (
     <div className="grid gap-6 lg:grid-cols-[200px_1fr]">
       <div>
         <h1 className="text-xl font-semibold">Profile</h1>
-        <p className="text-[11px] text-gray-400">Active since {new Date(p.member_since).toLocaleDateString('en-GB', { month: 'short', day: 'numeric', year: 'numeric' })}</p>
+        <p className="text-[11px] text-gray-400">Active since {fmtDate(p.kyc_approved_at || p.member_since)}</p>
         <nav className="mt-5 flex gap-1 overflow-x-auto lg:flex-col">
           {nav.map(([v, l, icon]) => (
             <button key={v} onClick={() => { setTab(v); setEditing(false) }} className={`flex items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-sm ${tab === v ? 'bg-tint font-medium text-accent' : 'text-gray-600 hover:bg-gray-50'}`}>{icon}{l}</button>
@@ -153,7 +161,7 @@ export default function Profile() {
             </div>
             <div className="mt-8 grid gap-6 sm:grid-cols-3">
               <Info label="Website" value={p.website} />
-              <Info label="Country" value={p.country} />
+              <Info label="Address" value={p.address} />
               <Info label="State" value={p.state} />
               <Info label="City" value={p.city} />
               <div className="sm:col-span-2"><Info label="About" value={p.about} /></div>
@@ -171,20 +179,33 @@ export default function Profile() {
               <span className={`rounded-full px-3 py-1 text-xs font-medium ${kyc.cls}`}>{kyc.text}</span>
             </div>
             {p.kyc_note && <p className="mb-4 rounded-md bg-red-50 p-3 text-sm text-red-600">{p.kyc_note}</p>}
+            <div className="mb-6 grid gap-6 rounded-lg bg-gray-50 p-4 sm:grid-cols-3">
+              <Info label="Submitted on" value={fmtDate(p.kyc_submitted_at)} />
+              <Info label="Approved on" value={fmtDate(p.kyc_approved_at)} />
+              <Info label={p.kyc_expired ? 'Expired on' : 'Valid until (11 months)'} value={fmtDate(p.kyc_valid_until)} />
+            </div>
             <div className="grid gap-6 sm:grid-cols-3">
+              <Info label="Organisation / Individual name" value={p.name} />
               <Info label="PAN holder type" value={p.is_individual ? 'Individual' : 'Organization'} />
               <Info label="PAN number" value={p.pan_number ? `${p.pan_number.slice(0, 3)}••••${p.pan_number.slice(-3)}` : ''} />
-              <Info label="GST number" value={p.gst_number || (p.gst_declaration ? 'Declaration accepted' : '')} />
+              <Info label="GST number" value={p.gst_number || (p.gst_declaration ? 'Not registered – GST declaration accepted' : '')} />
+              <Info label="State" value={p.state} />
+              <Info label="Registered address" value={p.address} />
               <Info label="Contact person" value={p.contact_name} />
               <Info label="Contact email" value={p.contact_email ? `${p.contact_email}${p.contact_email_verified ? ' ✓' : ''}` : ''} />
               <Info label="Contact mobile" value={p.contact_phone} />
               <Info label="Account holder" value={p.bank_account_name} />
+              <Info label="Bank" value={[p.bank_name, p.bank_account_type && (p.bank_account_type === 'savings' ? 'Savings' : 'Current')].filter(Boolean).join(' · ')} />
               <Info label="Account number" value={p.bank_account_number ? `••••${p.bank_account_number.slice(-4)}` : ''} />
               <Info label="IFSC" value={p.bank_ifsc} />
             </div>
-            {(p.kyc_status === 'not_submitted' || p.kyc_status === 'rejected') && (
-              <button className="btn-accent mt-8" onClick={() => navigate('/organizer/kyc')}>{p.kyc_status === 'rejected' ? 'Update & resubmit KYC' : 'Complete KYC'}</button>
-            )}
+            <h3 className="mb-3 mt-8 text-sm font-semibold">Documents</h3>
+            <div className="flex flex-wrap gap-3">
+              {p.pan_document && <a href={p.pan_document} target="_blank" rel="noreferrer" className="btn-outline text-xs"><FileEarmarkText /> PAN card</a>}
+              {p.cheque_document && <a href={p.cheque_document} target="_blank" rel="noreferrer" className="btn-outline text-xs"><FileEarmarkText /> Cancelled cheque / passbook</a>}
+              {p.signature && <button onClick={pdf} className="btn-outline text-xs"><Download /> Signed agreement (PDF)</button>}
+            </div>
+            {p.agreement_signed_at && <p className="mt-3 text-[11px] text-gray-400">Agreement signed {new Date(p.agreement_signed_at).toLocaleString('en-GB')} from IP {p.agreement_ip}</p>}
           </div>
         )}
         {tab === 'setting' && <PasswordSetting />}

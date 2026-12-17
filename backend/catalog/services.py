@@ -127,6 +127,9 @@ def find_discount(event, code, user=None, ticket_type_ids=None):
         raise QuoteError("This coupon has expired.")
     if d.max_uses and d.uses() >= d.max_uses:
         raise QuoteError("This coupon has been fully redeemed.")
+    if d.max_per_user and user is not None and user.is_authenticated:
+        if d.orders.filter(user=user, status="paid").count() >= d.max_per_user:
+            raise QuoteError(f"You have already used this coupon {d.max_per_user} time{'s' if d.max_per_user > 1 else ''}.")
     if d.loyalty_event_id:
         if not user or not user.is_authenticated or not user.orders.filter(event_id=d.loyalty_event_id, status="paid").exists():
             raise QuoteError("This coupon is only for attendees of a previous event.")
@@ -136,8 +139,9 @@ def find_discount(event, code, user=None, ticket_type_ids=None):
     return d
 
 
-def quote(event, items, coupon=None, user=None, offline=False):
-    """items: list of {ticket_type: id, qty: n}."""
+def quote(event, items, coupon=None, user=None, offline=False, slot=None):
+    """items: list of {ticket_type: id, qty: n}. With `slot`, ticket types sold for
+    another date & time are rejected."""
     if not items:
         raise QuoteError("Select at least one ticket.")
     lines, subtotal, total_qty = [], Decimal("0"), 0
@@ -149,6 +153,10 @@ def quote(event, items, coupon=None, user=None, offline=False):
             continue
         if tt.is_paused and not offline:
             raise QuoteError(f"{tt.name} is not available right now.")
+        if slot is not None and tt.slot_id and tt.slot_id != slot.id:
+            raise QuoteError(f"{tt.name} is not sold for the selected date & time.")
+        if not offline and not tt.on_sale():
+            raise QuoteError(f"{tt.name} is not on sale right now.")
         if qty > tt.available():
             raise QuoteError(f"Only {tt.available()} {tt.name} tickets left.")
         price, is_eb = tt.current_price()

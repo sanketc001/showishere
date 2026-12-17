@@ -25,8 +25,9 @@ def _event(slug_or_id):
 @api_view(["POST"])
 def order_quote(request):
     event = _event(request.data.get("event"))
+    slot = EventSlot.objects.filter(event=event, id=request.data.get("slot") or 0).first() if request.data.get("slot") else None
     try:
-        q = quote(event, request.data.get("items") or [], request.data.get("coupon"), request.user)
+        q = quote(event, request.data.get("items") or [], request.data.get("coupon"), request.user, slot=slot)
     except QuoteError as e:
         return Response({"detail": str(e)}, status=400)
     return Response(quote_public(q))
@@ -46,7 +47,7 @@ def order_create(request):
     attendees = request.data.get("attendees") or []
     with transaction.atomic():
         try:
-            q = quote(event, request.data.get("items") or [], request.data.get("coupon"), request.user)
+            q = quote(event, request.data.get("items") or [], request.data.get("coupon"), request.user, slot=slot)
         except QuoteError as e:
             return Response({"detail": str(e)}, status=400)
         if len(attendees) < q["quantity"]:
@@ -77,12 +78,24 @@ def order_create(request):
                 Ticket.objects.create(
                     order=order, ticket_type=line["obj"], price=line["price"], is_early_bird=line["early_bird"],
                     attendee_name=a["name"].strip(), attendee_email=a["email"].strip(), attendee_phone=a.get("phone", ""),
+                    form_answers=_form_answers(event, a.get("answers")),
                 )
         if order.total == 0:
             order.mark_paid("FREE" if event.is_free or order.subtotal == 0 else "COUPON")
     if order.status == Order.Status.PAID:
         _after_paid(order)
     return Response(OrderSerializer(order, context={"request": request}).data, status=201)
+
+
+def _form_answers(event, answers):
+    """Keep only answers to the event's attendee-form questions: [{label, answer}]."""
+    labels = [str(q.get("label", "")) for q in (event.attendee_form or []) if isinstance(q, dict)]
+    given = {}
+    if isinstance(answers, dict):
+        given = {str(k): v for k, v in answers.items()}
+    elif isinstance(answers, list):
+        given = {str(a.get("label", "")): a.get("answer", "") for a in answers if isinstance(a, dict)}
+    return [{"label": l, "answer": str(given.get(l, "") or "")[:500]} for l in labels if l]
 
 
 def _after_paid(order):

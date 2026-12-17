@@ -7,7 +7,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveCo
 import { ErrorState, PageLoader, Pagination, StatusPill } from '../../components/ui'
 import { api, qs } from '../../lib/api'
 import { inr, initials, parseDate, time12 } from '../../lib/format'
-import { CHART_COLORS, Panel } from './shared'
+import { canCreateEvent, CHART_COLORS, Panel } from './shared'
 import type { PageMeta } from './types'
 
 type Dash = {
@@ -18,6 +18,7 @@ type Dash = {
   donut: { sold: number; available: number; events: { name: string; value: number }[] }
   sales_by_day: { types: string[]; days: Record<string, number | string>[] }
   calendar: { title: string; date: string; start: string; end: string | null; venue: string }[]
+  counts?: Record<string, number>
 }
 
 type Buyer = { code: string; name: string; email: string; phone: string; ticket_type: string; event: string; date: string; status: string }
@@ -112,6 +113,7 @@ export default function Dashboard() {
     ...(data.donut.available ? [{ name: 'Available', value: data.donut.available }] : []),
   ]
   const today = new Date()
+  const gate = canCreateEvent(data.organizer.kyc_status, Object.values(data.counts || {}).reduce((a, b) => a + b, 0))
   return (
     <div className="grid gap-6 xl:grid-cols-[1fr_250px]">
       <div className="min-w-0">
@@ -119,9 +121,16 @@ export default function Dashboard() {
           <div className="flex flex-col justify-center py-2">
             <h2 className="text-xl text-gray-900">Add Event</h2>
             <p className="mt-1 text-xs leading-relaxed text-gray-500">Create an event on ShowIsHere.<br />Give event attendees a better event experience.</p>
-            <Link to="/organizer/events/new" className="mt-4 inline-flex items-center gap-2 text-xs font-semibold tracking-wide text-accent hover:underline">
-              <PlusCircleFill size={22} /> CREATE NEW EVENT
-            </Link>
+            {gate.ok ? (
+              <Link to="/organizer/events/new" className="mt-4 inline-flex items-center gap-2 text-xs font-semibold tracking-wide text-accent hover:underline">
+                <PlusCircleFill size={22} /> CREATE NEW EVENT
+              </Link>
+            ) : (
+              <span title={gate.reason} aria-disabled="true" className="mt-4 inline-flex cursor-not-allowed items-center gap-2 text-xs font-semibold tracking-wide text-gray-400">
+                <PlusCircleFill size={22} /> CREATE NEW EVENT
+              </span>
+            )}
+            {!gate.ok && <p className="mt-1 text-[11px] text-gray-400">{gate.reason}</p>}
           </div>
           {data.completion.length === 0 && (
             <div className="col-span-3 flex items-center justify-center rounded-2xl border border-dashed border-gray-300 p-6 text-sm text-muted">Your live events will show progress here.</div>

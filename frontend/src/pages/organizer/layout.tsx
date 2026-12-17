@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   BoxArrowRight, Bell, Calendar4, CalendarEvent, ChevronDown, ClockHistory, FileEarmarkBarGraph, GearFill, GeoAlt,
   GraphUpArrow, Heart, House, List, Person, QrCodeScan, Ticket, TicketPerforated, Wallet, XLg,
@@ -11,8 +12,7 @@ import { Avatar, Logo } from '../../components/ui'
 import { api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { dateShort } from '../../lib/format'
-import { useToast } from '../../lib/toast'
-import { KycNotice, orgKeys, timeAgo, Toggle, useEventId, useOrgEvent, useOrgProfile } from './shared'
+import { eventMode, KycNotice, timeAgo, useEventId, useOrgEvent, useOrgProfile } from './shared'
 
 type Notification = { id: number; title: string; body: string; link: string; is_read: boolean; created_at: string }
 
@@ -116,8 +116,8 @@ function Rail({ onNavigate }: { onNavigate?: () => void }) {
     <div className="flex w-[52px] shrink-0 flex-col items-center bg-sidebar py-4">
       {link('/organizer', <House size={22} />, 'Dashboard', true)}
       <div className="mt-[18vh] flex w-full flex-col gap-3">
-        {link('/organizer/events', <TicketPerforated size={20} />, 'My events')}
-        {link('/organizer/report', <Heart size={19} />, 'Report')}
+        {link('/organizer/my-tickets', <TicketPerforated size={20} />, 'My tickets')}
+        {link('/organizer/favorites', <Heart size={19} />, 'My favorites')}
         {link('/organizer/profile', <Person size={21} />, 'Profile')}
       </div>
       <button
@@ -138,7 +138,15 @@ function useNow() {
   return now
 }
 
-function NavItem({ to, icon, label, end, onNavigate }: { to: string; icon?: ReactNode; label: string; end?: boolean; onNavigate?: () => void }) {
+function NavItem({ to, icon, label, end, onNavigate, disabled }: { to: string; icon?: ReactNode; label: string; end?: boolean; onNavigate?: () => void; disabled?: boolean }) {
+  if (disabled) {
+    return (
+      <span title="Not available for this event" aria-disabled="true" className="flex cursor-not-allowed items-center gap-4 rounded-md border-l-[3px] border-transparent px-5 py-3 text-[15px] text-gray-300">
+        {icon && <span className="w-5 text-current">{icon}</span>}
+        {label}
+      </span>
+    )
+  }
   return (
     <NavLink
       to={to}
@@ -189,16 +197,7 @@ function splitTitle(title: string) {
 function EventSide({ onNavigate }: { onNavigate?: () => void }) {
   const id = useEventId()
   const { data: ev } = useOrgEvent(id)
-  const qc = useQueryClient()
-  const toast = useToast()
-  const toggle = useMutation({
-    mutationFn: () => api<{ is_paused: boolean }>(`/org/events/${id}/toggle-live`, { method: 'POST' }),
-    onSuccess: (r) => {
-      qc.invalidateQueries({ queryKey: orgKeys.event(id) })
-      toast(r.is_paused ? 'Event paused – hidden from listings.' : 'Event is live again.')
-    },
-    onError: (e: Error) => toast(e.message, 'error'),
-  })
+  const closed = eventMode(ev) === 'closed'
   const [head, tail] = splitTitle(ev?.title || '')
   const pct = ev && ev.capacity ? Math.round((ev.sold * 100) / ev.capacity) : 0
   const base = `/organizer/events/${id}`
@@ -230,71 +229,80 @@ function EventSide({ onNavigate }: { onNavigate?: () => void }) {
         <NavItem to={`${base}/attendees`} icon={<Download size={16} />} label="Export list" onNavigate={onNavigate} />
         <NavItem to={`${base}/details`} icon={<FileText size={16} />} label="Event Details" onNavigate={onNavigate} />
         <NavItem to={`${base}/tickets`} icon={<Ticket size={16} />} label="Tickets" onNavigate={onNavigate} />
-        <NavItem to={`${base}/discount`} icon={<Percent size={16} />} label="Discount" onNavigate={onNavigate} />
-        <NavItem to={`${base}/checkin`} icon={<QrCodeScan size={16} />} label="Check In" onNavigate={onNavigate} />
+        <NavItem to={`${base}/discount`} icon={<Percent size={16} />} label="Discount" onNavigate={onNavigate} disabled={closed} />
+        <NavItem to={`${base}/checkin`} icon={<QrCodeScan size={16} />} label="Check In" onNavigate={onNavigate} disabled={closed} />
         <NavItem to={`${base}/settings`} icon={<GearFill size={16} />} label="Settings" onNavigate={onNavigate} />
       </nav>
-      {ev?.status === 'live' && (
-        <div className="mt-auto flex items-center justify-between border-t border-gray-100 px-4 pt-5">
-          <span className="text-sm text-gray-700">{ev.is_paused ? 'Event is Paused' : 'Event is Live'}</span>
-          <Toggle checked={!ev.is_paused} onChange={() => toggle.mutate()} disabled={toggle.isPending} label="Event live toggle" />
-        </div>
-      )}
-      {ev && ev.status !== 'live' && (
-        <div className="mt-auto border-t border-gray-100 px-4 pt-5 text-xs capitalize text-gray-500">
-          <ClockHistory className="mr-1 inline" /> Status: {ev.display_status.replace('_', ' ')}
+      {ev && (
+        <div className="mt-auto flex items-center gap-1.5 border-t border-gray-100 px-4 pt-5 text-sm text-gray-700">
+          {ev.display_status === 'live'
+            ? <><span className="h-2 w-2 rounded-full bg-green-500" /> Event is Live</>
+            : <span className="text-xs capitalize text-gray-500"><ClockHistory className="mr-1 inline" /> Status: {ev.display_status.replace('_', ' ')}</span>}
         </div>
       )}
     </div>
   )
+}
+
+const HeaderSlotContext = createContext<HTMLElement | null>(null)
+
+/** Renders its children in the centre of the fixed portal header (desktop), e.g. wizard step tabs. */
+export function PortalHeaderCenter({ children }: { children: ReactNode }) {
+  const el = useContext(HeaderSlotContext)
+  return el ? createPortal(children, el) : null
 }
 
 export function PortalShell({ variant }: { variant: 'main' | 'event' }) {
   const [drawer, setDrawer] = useState(false)
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  const mainRef = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
   const { data: profile } = useOrgProfile()
-  useEffect(() => { setDrawer(false) }, [pathname])
+  useEffect(() => { setDrawer(false); mainRef.current?.scrollTo(0, 0) }, [pathname])
   const Side = variant === 'event' ? EventSide : MainSide
   return (
-    <div className="flex min-h-screen flex-col bg-white">
-      <header className="sticky top-0 z-30 flex h-[62px] items-center justify-between border-b border-gray-200 bg-white px-3 md:px-5">
-        <div className="flex items-center gap-2">
-          <button className="rounded-md p-2 text-gray-700 hover:bg-gray-100 lg:hidden" onClick={() => setDrawer(true)} aria-label="Open menu">
-            <List size={22} />
-          </button>
-          <Link to="/organizer" className="flex items-center"><Logo size="lg" className="[&>span]:font-semibold [&>span]:text-brand" /></Link>
-        </div>
-        <div className="flex items-center gap-2 md:gap-4">
-          <NotificationBell />
-          <span className="hidden h-7 w-px bg-gray-200 sm:block" />
-          <UserMenu />
-        </div>
-      </header>
-      <div className="flex flex-1">
-        <aside className="sticky top-[62px] hidden h-[calc(100vh-62px)] shrink-0 lg:flex">
-          <Rail />
-          <div className="w-[230px] overflow-y-auto border-r border-gray-100 bg-white"><Side /></div>
-        </aside>
-        {drawer && (
-          <div className="animate-fade fixed inset-0 z-50 flex bg-black/40 lg:hidden" onMouseDown={(e) => e.target === e.currentTarget && setDrawer(false)}>
-            <div className="animate-slide-up flex h-full">
-              <Rail onNavigate={() => setDrawer(false)} />
-              <div className="relative w-[250px] overflow-y-auto bg-white">
-                <button className="absolute right-2 top-2 rounded-full p-2 text-gray-500 hover:bg-gray-100" onClick={() => setDrawer(false)} aria-label="Close menu"><XLg /></button>
-                <Side onNavigate={() => setDrawer(false)} />
+    <HeaderSlotContext.Provider value={slot}>
+      <div className="flex h-[100dvh] flex-col overflow-hidden bg-white">
+        <header className="z-30 flex h-[62px] shrink-0 items-center justify-between gap-3 border-b border-gray-200 bg-white px-3 md:px-5">
+          <div className="flex shrink-0 items-center gap-2">
+            <button className="rounded-md p-2 text-gray-700 hover:bg-gray-100 lg:hidden" onClick={() => setDrawer(true)} aria-label="Open menu">
+              <List size={22} />
+            </button>
+            <Link to="/organizer" className="flex items-center" aria-label="Dashboard"><Logo /></Link>
+          </div>
+          <div ref={setSlot} className="hidden min-w-0 flex-1 justify-center overflow-x-auto lg:flex" />
+          <div className="flex shrink-0 items-center gap-2 md:gap-4">
+            <NotificationBell />
+            <span className="hidden h-7 w-px bg-gray-200 sm:block" />
+            <UserMenu />
+          </div>
+        </header>
+        <div className="flex min-h-0 flex-1">
+          <aside className="hidden shrink-0 lg:flex">
+            <Rail />
+            <div className="w-[230px] overflow-y-auto border-r border-gray-100 bg-white"><Side /></div>
+          </aside>
+          {drawer && (
+            <div className="animate-fade fixed inset-0 z-50 flex bg-black/40 lg:hidden" onMouseDown={(e) => e.target === e.currentTarget && setDrawer(false)}>
+              <div className="animate-slide-up flex h-full">
+                <Rail onNavigate={() => setDrawer(false)} />
+                <div className="relative w-[250px] overflow-y-auto bg-white">
+                  <button className="absolute right-2 top-2 rounded-full p-2 text-gray-500 hover:bg-gray-100" onClick={() => setDrawer(false)} aria-label="Close menu"><XLg /></button>
+                  <Side onNavigate={() => setDrawer(false)} />
+                </div>
               </div>
             </div>
-          </div>
-        )}
-        <main className="min-w-0 flex-1 bg-[#fbfcfe]">
-          <div className="mx-auto w-full max-w-[1280px] px-4 py-6 md:px-8">
-            {profile && profile.kyc_status !== 'approved' && <div className="mb-5"><KycNotice status={profile.kyc_status} /></div>}
-            <Outlet />
-          </div>
-        </main>
+          )}
+          <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto bg-[#fbfcfe]">
+            <div className="mx-auto w-full max-w-[1280px] px-4 py-6 md:px-8">
+              {profile && profile.kyc_status !== 'approved' && <div className="mb-5"><KycNotice status={profile.kyc_status} /></div>}
+              {profile?.kyc_status === 'approved' && profile.kyc_expired && <div className="mb-5"><KycNotice status="expired" /></div>}
+              <Outlet />
+            </div>
+          </main>
+        </div>
+        <footer className="shrink-0 border-t border-gray-200 bg-white px-6 py-3 text-right text-xs text-gray-700">ShowIsHere © 2026 — All rights reserved</footer>
       </div>
-      <footer className="border-t border-gray-200 bg-white px-6 py-4 text-right text-xs text-gray-700">ShowIsHere © 2026 — All rights reserved</footer>
-    </div>
+    </HeaderSlotContext.Provider>
   )
 }
-

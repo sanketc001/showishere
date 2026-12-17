@@ -7,6 +7,16 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 
+def add_months(value, months):
+    """Same day-of-month `months` later, clamped to the month's last day."""
+    import calendar
+
+    m = value.month - 1 + months
+    year, month = value.year + m // 12, m % 12 + 1
+    day = min(value.day, calendar.monthrange(year, month)[1])
+    return value.replace(year=year, month=month, day=day)
+
+
 def unique_slug(instance, value, field="slug"):
     base = slugify(value)[:60] or "item"
     slug, n = base, 2
@@ -87,12 +97,91 @@ class SubCategory(models.Model):
         return f"{self.name} ({self.get_section_display()})"
 
 
+class EventType(models.Model):
+    """Third level: Category -> Sub-category -> Type (assigned by admin)."""
+
+    subcategory = models.ForeignKey(SubCategory, on_delete=models.CASCADE, related_name="types")
+    name = models.CharField(max_length=60)
+    sort_order = models.PositiveIntegerField(default=100)
+
+    class Meta:
+        ordering = ["sort_order", "name"]
+        unique_together = [("subcategory", "name")]
+
+    def __str__(self):
+        return f"{self.name} ({self.subcategory.name})"
+
+
+class GuideQuestion(models.Model):
+    """Event-guide question created by admin; organizers pick an answer, buyers see
+    the chosen option's description in the Terms & Conditions popup.
+    Leave category / sub-category / type empty to ask it for every event."""
+
+    category = models.ForeignKey(Category, on_delete=models.CASCADE, null=True, blank=True, related_name="guide_questions")
+    subcategory = models.ForeignKey(SubCategory, on_delete=models.CASCADE, null=True, blank=True, related_name="guide_questions")
+    event_type = models.ForeignKey(EventType, on_delete=models.CASCADE, null=True, blank=True, related_name="guide_questions")
+    text = models.CharField(max_length=200)
+    sort_order = models.PositiveIntegerField(default=100)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["sort_order", "id"]
+
+    def __str__(self):
+        return self.text
+
+
+class GuideOption(models.Model):
+    question = models.ForeignKey(GuideQuestion, on_delete=models.CASCADE, related_name="options")
+    label = models.CharField(max_length=60)
+    description = models.CharField(max_length=300, help_text="Shown to buyers in Terms & Conditions")
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "id"]
+
+    def __str__(self):
+        return self.label
+
+
+class FormQuestion(models.Model):
+    """Attendee-form question template (admin); organizers pick and adapt them."""
+
+    class FieldType(models.TextChoices):
+        TEXT = "text", "Text box"
+        CHECKBOX = "checkbox", "Check box (2 options)"
+        DROPDOWN = "dropdown", "Drop down"
+        CALENDAR = "calendar", "Calendar"
+
+    category = models.ForeignKey(Category, on_delete=models.CASCADE, null=True, blank=True, related_name="form_questions")
+    subcategory = models.ForeignKey(SubCategory, on_delete=models.CASCADE, null=True, blank=True, related_name="form_questions")
+    event_type = models.ForeignKey(EventType, on_delete=models.CASCADE, null=True, blank=True, related_name="form_questions")
+    label = models.CharField(max_length=150)
+    field_type = models.CharField(max_length=10, choices=FieldType.choices, default=FieldType.TEXT)
+    options = models.JSONField(default=list, blank=True, help_text='e.g. ["Option 1", "Option 2"]')
+    sort_order = models.PositiveIntegerField(default=100)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["sort_order", "id"]
+
+    def __str__(self):
+        return self.label
+
+
 class Organizer(models.Model):
     class KYC(models.TextChoices):
         NOT_SUBMITTED = "not_submitted", "Not submitted"
         PENDING = "pending", "In progress"
         APPROVED = "approved", "Approved"
         REJECTED = "rejected", "Rejected"
+        RESUBMIT = "resubmit", "Resubmission requested"
+
+    class AccountType(models.TextChoices):
+        SAVINGS = "savings", "Savings"
+        CURRENT = "current", "Current"
+
+    VALIDITY_MONTHS = 11
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="organizer")
     name = models.CharField(max_length=120, blank=True)
@@ -102,6 +191,7 @@ class Organizer(models.Model):
     about = models.TextField(blank=True)
     website = models.URLField(blank=True)
     country = models.CharField(max_length=60, blank=True, default="India")
+    address = models.CharField(max_length=255, blank=True, help_text="Registered office address")
     state = models.CharField(max_length=60, blank=True)
     city = models.CharField(max_length=60, blank=True)
     facebook = models.URLField(blank=True)
@@ -121,9 +211,21 @@ class Organizer(models.Model):
     contact_phone = models.CharField(max_length=20, blank=True)
     bank_account_name = models.CharField(max_length=120, blank=True)
     bank_account_number = models.CharField(max_length=30, blank=True)
+    bank_account_type = models.CharField(max_length=10, choices=AccountType.choices, blank=True)
+    bank_name = models.CharField(max_length=120, blank=True)
     bank_ifsc = models.CharField(max_length=15, blank=True)
+    pan_document = models.FileField(upload_to="kyc/pan/", blank=True, null=True)
+    cheque_document = models.FileField(upload_to="kyc/cheque/", blank=True, null=True)
+    kyc_step = models.PositiveSmallIntegerField(default=1, help_text="Furthest KYC step reached (1-3)")
+    signature = models.TextField(blank=True, help_text="Signature image as a data URL")
+    agreement_signed_at = models.DateTimeField(null=True, blank=True)
+    agreement_ip = models.CharField(max_length=64, blank=True)
+    agreement_pdf = models.FileField(upload_to="kyc/agreements/", blank=True, null=True)
     kyc_status = models.CharField(max_length=15, choices=KYC.choices, default=KYC.NOT_SUBMITTED)
     kyc_note = models.CharField(max_length=255, blank=True)
+    kyc_submitted_at = models.DateTimeField(null=True, blank=True)
+    kyc_approved_at = models.DateTimeField(null=True, blank=True)
+    kyc_valid_until = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -136,6 +238,22 @@ class Organizer(models.Model):
 
     def __str__(self):
         return self.name or f"Organizer #{self.pk}"
+
+    @property
+    def kyc_expired(self):
+        return bool(self.kyc_valid_until and self.kyc_valid_until < timezone.now())
+
+    @property
+    def kyc_active(self):
+        """Approved and still inside the 11-month validity window."""
+        return self.kyc_status == self.KYC.APPROVED and not self.kyc_expired
+
+    def approve_kyc(self, when=None):
+        when = when or timezone.now()
+        self.kyc_status = self.KYC.APPROVED
+        self.kyc_approved_at = when
+        self.kyc_valid_until = add_months(when, self.VALIDITY_MONTHS)
+        self.kyc_note = ""
 
 
 class Artist(models.Model):
@@ -172,6 +290,25 @@ class Event(models.Model):
         OUTDOOR = "outdoor", "Outdoor"
         ONLINE = "online", "Online"
 
+    class Format(models.TextChoices):
+        LIVE = "live", "Live event"
+        VIRTUAL = "virtual", "Virtual event"
+
+    class Repeat(models.TextChoices):
+        NONE = "", "Does not repeat"
+        DAILY = "daily", "Daily"
+        WEEKLY = "weekly", "Weekly"
+
+    class SeatMode(models.TextChoices):
+        GENERAL = "general", "General entry"
+        SELECT = "select", "Select your seat"
+
+    TITLE_MAX = 50
+    MAX_LANGUAGES = 3
+    # Fields an organizer may still change once the event is live (admin re-approves).
+    LIVE_EDITABLE = ("title", "description", "artists", "banner", "thumbnail", "min_age", "guide_answers",
+                     "contact_name", "contact_email", "contact_phone")
+
     organizer = models.ForeignKey(Organizer, on_delete=models.CASCADE, related_name="events")
     title = models.CharField(max_length=200)
     slug = models.SlugField(unique=True, max_length=80, blank=True)
@@ -180,6 +317,7 @@ class Event(models.Model):
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True, blank=True, related_name="events")
     subcategory = models.ForeignKey(SubCategory, on_delete=models.SET_NULL, null=True, blank=True, related_name="events")
     event_type = models.CharField(max_length=60, blank=True, help_text="e.g. Concerts")
+    event_format = models.CharField(max_length=10, choices=Format.choices, default=Format.LIVE)
     hashtags = models.JSONField(default=list, blank=True)
     languages = models.CharField(max_length=120, blank=True, help_text="Comma separated")
     artists = models.ManyToManyField(Artist, blank=True, related_name="events")
@@ -189,14 +327,18 @@ class Event(models.Model):
     thumbnail = models.ImageField(upload_to="events/thumbs/", blank=True, null=True)
     thumbnail_url = models.CharField(max_length=300, blank=True)
     seat_map = models.ImageField(upload_to="events/seatmaps/", blank=True, null=True)
+    seat_mode = models.CharField(max_length=10, choices=SeatMode.choices, default=SeatMode.GENERAL)
+    seat_map_layout = models.JSONField(default=dict, blank=True, help_text="Seat map exported from the seat map creator")
 
     schedule_type = models.CharField(max_length=10, choices=Schedule.choices, default=Schedule.SINGLE)
+    repeat_mode = models.CharField(max_length=10, choices=Repeat.choices, default=Repeat.NONE, blank=True)
     venue_name = models.CharField(max_length=150, blank=True)
     address = models.CharField(max_length=255, blank=True)
     city = models.ForeignKey(City, on_delete=models.SET_NULL, null=True, blank=True, related_name="events")
     pincode = models.CharField(max_length=12, blank=True)
     latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    map_link = models.URLField(max_length=500, blank=True, help_text="Google Maps link")
 
     duration_minutes = models.PositiveIntegerField(default=120)
     min_age = models.PositiveSmallIntegerField(default=0)
@@ -206,6 +348,8 @@ class Event(models.Model):
     setting = models.CharField(max_length=10, choices=Setting.choices, default=Setting.INDOOR)
     kids_allowed = models.BooleanField(default=True)
     is_free = models.BooleanField(default=False)
+    guide_answers = models.JSONField(default=dict, blank=True, help_text="{question_id: option_id}")
+    attendee_form = models.JSONField(default=list, blank=True, help_text="[{label, type, options}] asked per attendee")
 
     contact_name = models.CharField(max_length=120, blank=True)
     contact_email = models.EmailField(blank=True)
@@ -219,9 +363,12 @@ class Event(models.Model):
     views = models.PositiveIntegerField(default=0)
     wizard_step = models.PositiveSmallIntegerField(default=1)
     rejection_reason = models.CharField(max_length=255, blank=True)
+    pending_changes = models.JSONField(default=dict, blank=True, help_text="Edits to a live event awaiting admin approval")
+    changes_submitted_at = models.DateTimeField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
     published_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -267,15 +414,38 @@ class Event(models.Model):
     def interest_count(self):
         return self.interests.count()
 
+    def guide_items(self):
+        """[(question, option)] for the organizer's answers, in question order."""
+        answers = {str(k): v for k, v in (self.guide_answers or {}).items()}
+        if not answers:
+            return []
+        opts = {o.id: o for o in GuideOption.objects.filter(id__in=[v for v in answers.values() if v]).select_related("question")}
+        items = []
+        for qid, oid in answers.items():
+            o = opts.get(oid if isinstance(oid, int) else int(oid) if str(oid).isdigit() else 0)
+            if o and str(o.question_id) == qid:
+                items.append((o.question, o))
+        items.sort(key=lambda x: (x[0].sort_order, x[0].id))
+        return items
+
 
 class EventSlot(models.Model):
     event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="slots")
     date = models.DateField()
     start_time = models.TimeField()
+    end_date = models.DateField(null=True, blank=True, help_text="For a single event spanning several days")
     end_time = models.TimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["date", "start_time"]
+
+    @property
+    def duration_minutes(self):
+        if not self.end_time:
+            return None
+        end = dt.datetime.combine(self.end_date or self.date, self.end_time)
+        mins = int((end - dt.datetime.combine(self.date, self.start_time)).total_seconds() // 60)
+        return mins if mins > 0 else None
 
     @property
     def starts_at(self):
@@ -287,18 +457,22 @@ class EventSlot(models.Model):
 
 class TicketType(models.Model):
     event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="ticket_types")
+    slot = models.ForeignKey(
+        EventSlot, on_delete=models.CASCADE, null=True, blank=True, related_name="ticket_types",
+        help_text="Date & time this ticket is sold for; empty = every date of the event",
+    )
     name = models.CharField(max_length=80)
     seats_label = models.CharField(max_length=40, blank=True, help_text="Row range e.g. U-Y")
     description = models.CharField(max_length=200, blank=True)
     price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     quantity = models.PositiveIntegerField(default=100)
     max_per_order = models.PositiveSmallIntegerField(default=10)
-    sale_start = models.DateField(null=True, blank=True)
-    sale_end = models.DateField(null=True, blank=True)
+    sale_start = models.DateTimeField(null=True, blank=True)
+    sale_end = models.DateTimeField(null=True, blank=True)
     eb_price = models.DecimalField("early bird price", max_digits=10, decimal_places=2, null=True, blank=True)
-    eb_quantity = models.PositiveIntegerField("early bird qty", default=0)
-    eb_start = models.DateField(null=True, blank=True)
-    eb_end = models.DateField(null=True, blank=True)
+    eb_quantity = models.PositiveIntegerField("early bird qty", default=0, help_text="Part of the total quantity")
+    eb_start = models.DateTimeField(null=True, blank=True)
+    eb_end = models.DateTimeField(null=True, blank=True)
     is_paused = models.BooleanField(default=False)
     sort_order = models.PositiveIntegerField(default=0)
 
@@ -319,9 +493,13 @@ class TicketType(models.Model):
     def available(self):
         return max(0, self.quantity - self.sold())
 
-    def current_price(self, today=None):
-        today = today or timezone.localdate()
-        if self.eb_price is not None and self.eb_start and self.eb_end and self.eb_start <= today <= self.eb_end:
+    def on_sale(self, now=None):
+        now = now or timezone.now()
+        return not ((self.sale_start and now < self.sale_start) or (self.sale_end and now > self.sale_end))
+
+    def current_price(self, now=None):
+        now = now or timezone.now()
+        if self.eb_price is not None and self.eb_start and self.eb_end and self.eb_start <= now <= self.eb_end:
             from orders.models import Ticket
 
             eb_sold = Ticket.objects.filter(ticket_type=self, order__status="paid", is_early_bird=True).count()
@@ -343,7 +521,8 @@ class Discount(models.Model):
         Event, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
         help_text="Only buyers of this past event can use the discount",
     )
-    max_uses = models.PositiveIntegerField(default=0, help_text="0 = unlimited")
+    max_uses = models.PositiveIntegerField("no. of coupons", default=0, help_text="Coupons allotted in total; 0 = unlimited")
+    max_per_user = models.PositiveIntegerField("maximum uses per buyer", default=0, help_text="0 = unlimited")
     is_active = models.BooleanField(default=True)
     is_public = models.BooleanField(default=True, help_text="Listed on the Coupons page")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -361,6 +540,19 @@ class Discount(models.Model):
 
     def uses(self):
         return self.orders.filter(status="paid").count()
+
+    @property
+    def is_exhausted(self):
+        return bool(self.max_uses and self.uses() >= self.max_uses)
+
+    @property
+    def is_expired(self):
+        return bool(self.valid_till and self.valid_till < timezone.now())
+
+    @property
+    def is_usable(self):
+        """Deactivates on whichever comes first: all coupons used or end date passed."""
+        return self.is_active and not self.is_exhausted and not self.is_expired
 
 
 class Interest(models.Model):
@@ -423,10 +615,19 @@ class CancellationRequest(models.Model):
     description = models.TextField()
     attachment = models.FileField(upload_to="cancellations/", blank=True, null=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    admin_note = models.CharField("rejection reason / note", max_length=255, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-created_at"]
+
+    @property
+    def request_id(self):
+        return f"CR-{self.pk:05d}" if self.pk else ""
+
+    def __str__(self):
+        return f"{self.request_id} – {self.event}"
 
 
 class NewsletterSubscriber(models.Model):

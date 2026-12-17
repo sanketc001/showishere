@@ -38,12 +38,13 @@ export default function SelectTickets() {
     }
   }, [ev, params, slug])
 
+  // Ticket types sold for the chosen date & time (or for every date) that are on sale right now.
+  const types = useMemo(() => (ev?.ticket_types || []).filter((t) => (!t.slot || t.slot === slot) && t.on_sale !== false), [ev, slot])
   const total = useMemo(() => {
-    if (!ev) return { qty: 0, amount: 0 }
     let qty = 0, amount = 0
-    ev.ticket_types.forEach((t) => { const q = items[t.id] || 0; qty += q; amount += q * Number(t.price) })
+    types.forEach((t) => { const q = items[t.id] || 0; qty += q; amount += q * Number(t.price) })
     return { qty, amount }
-  }, [ev, items])
+  }, [types, items])
 
   if (isLoading) return <><BookingHeader step={1} /><PageLoader /></>
   if (error || !ev) return <><BookingHeader step={1} /><ErrorState message={(error as Error)?.message || 'Event not found'} /></>
@@ -60,7 +61,8 @@ export default function SelectTickets() {
 
   const proceed = () => {
     if (!total.qty) return
-    saveSelection(slug, { slot, items })
+    const allowed = new Set(types.map((t) => t.id))
+    saveSelection(slug, { slot, items: Object.fromEntries(Object.entries(items).filter(([id, q]) => q > 0 && allowed.has(Number(id)))) })
     requireLogin(() => nav(`/book/${slug}/details`))
   }
 
@@ -87,7 +89,7 @@ export default function SelectTickets() {
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
               {slots.map((s) => (
-                <button key={s.id} onClick={() => setSlot(s.id)} className={clsx('rounded-md border px-2 py-1.5 text-center text-[10px] leading-tight md:text-[12px]', slot === s.id ? 'border-[#2a3fd0] bg-[#2a3fd0] text-white' : 'border-gray-200 text-gray-400')}>
+                <button key={s.id} onClick={() => { if (s.id !== slot) { setSlot(s.id); setItems({}) } }} className={clsx('rounded-md border px-2 py-1.5 text-center text-[10px] leading-tight md:text-[12px]', slot === s.id ? 'border-[#2a3fd0] bg-[#2a3fd0] text-white' : 'border-gray-200 text-gray-400')}>
                   <span className="block">{dayNum(s.date)}</span>
                   <span className="block">{monthShort(s.date)}</span>
                   <span className="block text-[8px] md:text-[9px]">{time12(s.start_time, true)}</span>
@@ -103,15 +105,15 @@ export default function SelectTickets() {
         <p className="text-center text-[12px] text-gray-600">You can add up to {MAX} tickets only</p>
 
         <div className="mx-auto mt-5 max-w-[850px] space-y-2">
-          {ev.ticket_types.length === 0 && <p className="rounded-lg bg-white p-6 text-center text-sm text-muted">Tickets are not on sale yet.</p>}
-          {ev.ticket_types.map((t) => {
+          {types.length === 0 && <p className="rounded-lg bg-white p-6 text-center text-sm text-muted">Tickets are not on sale for this date & time.</p>}
+          {types.map((t) => {
             const q = items[t.id] || 0
             const disabled = t.sold_out
             return (
               <div key={t.id} className={clsx('flex items-center gap-4 rounded-md border bg-white px-4 py-3 md:px-6', q > 0 ? 'border-[#2a3fd0]/60 shadow-[0_0_0_1px_rgba(42,63,208,.25)]' : 'border-gray-100', disabled && 'opacity-50')}>
                 {q > 0 ? <CheckCircleFill size={22} className="shrink-0 text-[#2a3fd0]" /> : <span className="h-[22px] w-[22px] shrink-0 rounded-full border-2 border-gray-300" />}
                 <div className="min-w-0 flex-1">
-                  <p className="text-[14px] font-medium text-gray-900">{t.name}{t.seats_label && <span className="font-medium"> &nbsp;•&nbsp; {t.seats_label}</span>}</p>
+                  <p className="text-[14px] font-medium text-gray-900">{t.name}</p>
                   <p className="text-[12.5px] text-gray-700">
                     {Number(t.price) === 0 ? 'Free' : inr(t.price)}
                     {t.early_bird && <span className="ml-1 text-[11px] text-gray-400 line-through">{inr(t.regular_price)}</span>}

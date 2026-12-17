@@ -92,6 +92,7 @@ class Ticket(models.Model):
     checked_in_gate = models.ForeignKey("Gate", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     checked_in_by = models.ForeignKey("CheckinStaff", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     transferred_from = models.CharField(max_length=200, blank=True)
+    form_answers = models.JSONField(default=list, blank=True, help_text="[{label, answer}] from the organizer's attendee form")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

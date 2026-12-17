@@ -5,7 +5,7 @@ import { ErrorState, PageLoader, Spinner } from '../../../components/ui'
 import { api } from '../../../lib/api'
 import { inr, todayISO } from '../../../lib/format'
 import { useToast } from '../../../lib/toast'
-import { Toggle, useEventId, useOrgEvent } from '../shared'
+import { eventMode, FrozenNotice, Toggle, useEventId, useOrgEvent } from '../shared'
 import type { Discount } from '../types'
 
 type Resp = { results: Discount[]; past_events: { id: number; title: string }[] }
@@ -48,13 +48,14 @@ export default function DiscountPage() {
   const [types, setTypes] = useState<number[]>([])
   const [loyalty, setLoyalty] = useState<number | null>(null)
   const [maxUses, setMaxUses] = useState('')
+  const [perUser, setPerUser] = useState('')
 
-  const reset = () => { setName(''); setCode(''); setCodeTouched(false); setPercent(''); setAmount(''); setTypes([]); setLoyalty(null); setMaxUses(''); setShowForm(false) }
+  const reset = () => { setName(''); setCode(''); setCodeTouched(false); setPercent(''); setAmount(''); setTypes([]); setLoyalty(null); setMaxUses(''); setPerUser(''); setShowForm(false) }
   const create = useMutation({
     mutationFn: () => api<Resp>(`/org/events/${id}/discounts`, {
       body: {
         name: name.trim(), code: code || codeFrom(name), percent: percent ? Number(percent) : null, amount: amount ? Number(amount) : null,
-        valid_from: toIso(fromD, fromT), valid_till: toIso(tillD, tillT), ticket_types: types, loyalty_event: loyalty, max_uses: Number(maxUses || 0),
+        valid_from: toIso(fromD, fromT), valid_till: toIso(tillD, tillT), ticket_types: types, loyalty_event: loyalty, max_uses: Number(maxUses || 0), max_per_user: Number(perUser || 0),
       },
     }),
     onSuccess: (r) => { qc.setQueryData(key, r); toast('Discount created'); reset() },
@@ -71,16 +72,20 @@ export default function DiscountPage() {
   }
   const list = useMemo(() => (data?.results || []).filter((d) => `${d.name} ${d.code}`.toLowerCase().includes(q.toLowerCase())), [data, q])
 
+  const mode = ev ? eventMode(ev) : 'live'
+  if (mode === 'closed') return <div className="max-w-5xl"><h1 className="mb-6 text-2xl font-semibold text-gray-700">Discount</h1><FrozenNotice mode={mode} /></div>
   if (isLoading) return <PageLoader />
   if (error || !data) return <ErrorState message={(error as Error)?.message || 'Could not load discounts'} onRetry={refetch} />
+  const locked = mode === 'pending'
   const tickets = ev?.ticket_types || []
   const valueOk = (!!percent !== !!amount) && (!percent || (Number(percent) > 0 && Number(percent) <= 100)) && (!amount || Number(amount) > 0)
   const rangeOk = !fromD || !tillD || toIso(tillD, tillT)! > toIso(fromD, fromT)!
   const valid = name.trim().length > 1 && valueOk && rangeOk && (!tickets.length || true)
-  const formVisible = showForm || data.results.length === 0
+  const formVisible = !locked && (showForm || data.results.length === 0)
 
   return (
     <div className="max-w-5xl">
+      <FrozenNotice mode={mode} />
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold text-gray-700">Discount</h1>
         <div className="flex flex-wrap gap-3">
@@ -88,7 +93,7 @@ export default function DiscountPage() {
             <Search className="text-gray-500" size={13} />
             <input className="w-40 text-sm outline-none" placeholder="Search Discounts" value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
-          <button className="btn-accent" onClick={() => setShowForm(true)}><PlusLg /> Add Discount</button>
+          <button className="btn-accent" disabled={locked} onClick={() => setShowForm(true)}><PlusLg /> Add Discount</button>
         </div>
       </div>
 
@@ -118,11 +123,15 @@ export default function DiscountPage() {
                 <p className="flex items-center gap-1.5"><Clock size={11} /> {d.valid_from ? new Date(d.valid_from).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'Now'} → {d.valid_till ? new Date(d.valid_till).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'No expiry'}</p>
                 <p>Tickets: {d.ticket_type_names.length ? d.ticket_type_names.join(', ') : 'All tickets'}</p>
                 {d.loyalty_event_title && <p>Loyalty: attendees of {d.loyalty_event_title}</p>}
-                <p>Used {d.uses}{d.max_uses ? ` / ${d.max_uses}` : ''} times</p>
+                <p>Used {d.uses} times · {d.max_uses ? `${d.max_uses} coupons` : 'Unlimited coupons'}{d.max_per_user ? ` · max ${d.max_per_user} per buyer` : ''}</p>
               </div>
               <div className="mt-4 flex items-center justify-between border-t border-gray-100 pt-3">
-                <span className="flex items-center gap-2 text-xs text-gray-600"><Toggle checked={d.is_active} onChange={(v) => patch.mutate({ d, body: { is_active: v } })} label="Active" /> {d.is_active ? 'Active' : 'Inactive'}</span>
-                <button aria-label="Delete discount" className="rounded p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-500" onClick={() => remove(d)}><Trash /></button>
+                {d.state === 'expired' || d.state === 'used_up' ? (
+                  <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-500">{d.state === 'expired' ? 'Expired' : 'All coupons used'} – deactivated</span>
+                ) : (
+                  <span className="flex items-center gap-2 text-xs text-gray-600"><Toggle checked={d.is_active} disabled={locked} onChange={(v) => patch.mutate({ d, body: { is_active: v } })} label="Active" /> {d.is_active ? 'Active' : 'Inactive'}</span>
+                )}
+                {!locked && <button aria-label="Delete discount" className="rounded p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-500" onClick={() => remove(d)}><Trash /></button>}
               </div>
             </div>
           ))}
@@ -175,9 +184,15 @@ export default function DiscountPage() {
               </label>
             ))}
           </div>
-          <label className="block"><span className="mb-2 block text-xs font-semibold text-gray-700">Maximum uses <span className="font-normal text-gray-400">(optional)</span></span>
-            <input className="input w-40" inputMode="numeric" placeholder="Unlimited" value={maxUses} onChange={(e) => setMaxUses(e.target.value.replace(/\D/g, ''))} />
-          </label>
+          <div className="flex flex-wrap gap-6">
+            <label className="block"><span className="mb-2 block text-xs font-semibold text-gray-700">Maximum uses <span className="font-normal text-gray-400">(optional, per buyer)</span></span>
+              <input className="input w-40" inputMode="numeric" placeholder="Unlimited" value={perUser} onChange={(e) => setPerUser(e.target.value.replace(/\D/g, ''))} />
+            </label>
+            <label className="block"><span className="mb-2 block text-xs font-semibold text-gray-700">No of coupons</span>
+              <input className="input w-40" inputMode="numeric" placeholder="coupons to be alloted" value={maxUses} onChange={(e) => setMaxUses(e.target.value.replace(/\D/g, ''))} />
+            </label>
+          </div>
+          <p className="-mt-2 text-[11px] text-gray-400">The coupon deactivates on whichever comes first: all coupons used or the “availed till” date &amp; time.</p>
           <div className="flex justify-center gap-3 pt-2">
             {data.results.length > 0 && <button className="btn-ghost border border-gray-200 px-8" onClick={reset}>Cancel</button>}
             <button className="btn-accent px-12 py-2.5 text-base" disabled={!valid || create.isPending} onClick={() => create.mutate()}>{create.isPending ? <Spinner className="h-4 w-4" /> : 'Save'}</button>

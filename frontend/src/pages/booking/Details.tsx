@@ -9,13 +9,36 @@ import { api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { dateLong, inr2, time12 } from '../../lib/format'
 import { useToast } from '../../lib/toast'
-import type { Attendee, EventDetail, Order, Quote } from '../../lib/types'
+import type { Attendee, AttendeeFormField, EventDetail, Order, Quote } from '../../lib/types'
 import { BookingHeader, clearSelection, Dots, itemsArray, loadSelection, Wave } from './shared'
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 const valid = (a: Attendee) => a.name.trim().length > 1 && EMAIL_RE.test(a.email.trim()) && a.phone.replace(/\D/g, '').length === 10
 
-function AttendeeForm({ value, onChange, errors, mobile = false }: { value: Attendee; onChange: (a: Attendee) => void; errors: boolean; mobile?: boolean }) {
+function ExtraField({ field, value, onChange }: { field: AttendeeFormField; value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="block">
+      <span className="text-[12.5px] text-gray-800">{field.label}</span>
+      {field.type === 'text' && <input value={value} maxLength={500} onChange={(e) => onChange(e.target.value)} className="input-line" />}
+      {field.type === 'calendar' && <input type="date" value={value} onChange={(e) => onChange(e.target.value)} className="input-line" />}
+      {field.type === 'dropdown' && (
+        <select value={value} onChange={(e) => onChange(e.target.value)} className="input-line bg-transparent">
+          <option value="">Select</option>
+          {field.options.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      )}
+      {field.type === 'checkbox' && (
+        <div className="mt-2 flex gap-6 text-sm">
+          {field.options.map((o) => (
+            <label key={o} className="flex items-center gap-2"><input type="radio" checked={value === o} onChange={() => onChange(o)} /> {o}</label>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function AttendeeForm({ value, onChange, errors, mobile = false, fields = [] }: { value: Attendee; onChange: (a: Attendee) => void; errors: boolean; mobile?: boolean; fields?: AttendeeFormField[] }) {
   const err = (ok: boolean) => errors && !ok
   return (
     <div className={clsx('space-y-6', mobile ? 'px-1' : 'px-3 pb-2 pt-4')}>
@@ -34,6 +57,9 @@ function AttendeeForm({ value, onChange, errors, mobile = false }: { value: Atte
           <input inputMode="numeric" autoComplete="tel-national" value={value.phone} onChange={(e) => onChange({ ...value, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} className="w-full bg-transparent py-2 text-sm" />
         </div>
       </label>
+      {fields.map((f) => (
+        <ExtraField key={f.label} field={f} value={value.answers?.[f.label] || ''} onChange={(v) => onChange({ ...value, answers: { ...(value.answers || {}), [f.label]: v } })} />
+      ))}
       {errors && !valid(value) && <p className="text-xs text-red-600">Please enter a full name, a valid email and a 10-digit mobile number.</p>}
     </div>
   )
@@ -101,7 +127,7 @@ export default function Details() {
   const [couponError, setCouponError] = useState('')
   const quoteQ = useQuery({
     queryKey: ['quote', slug, JSON.stringify(items), appliedCoupon],
-    queryFn: () => api<Quote>('/orders/quote', { body: { event: slug, items, coupon: appliedCoupon || undefined } }),
+    queryFn: () => api<Quote>('/orders/quote', { body: { event: slug, slot: selection?.slot, items, coupon: appliedCoupon || undefined } }),
     enabled: qty > 0,
     retry: false,
   })
@@ -130,7 +156,12 @@ export default function Details() {
   useEffect(() => { if (!authLoading && !user) requireLogin() }, [authLoading, user, requireLogin])
 
   const create = useMutation({
-    mutationFn: () => api<Order>('/orders/create', { body: { event: slug, slot: selection?.slot, items, coupon: appliedCoupon || undefined, attendees } }),
+    mutationFn: () => api<Order>('/orders/create', {
+      body: {
+        event: slug, slot: selection?.slot, items, coupon: appliedCoupon || undefined,
+        attendees: attendees.map((a) => ({ ...a, answers: (ev?.attendee_form || []).map((f) => ({ label: f.label, answer: a.answers?.[f.label] || '' })) })),
+      },
+    }),
     onSuccess: (order) => {
       clearSelection(slug)
       if (order.status === 'paid') nav(`/booking/${order.booking_id}`, { replace: true })
@@ -191,7 +222,7 @@ export default function Details() {
             </button>
             {isOpen && (
               <>
-                <AttendeeForm value={a} errors={showErrors} onChange={(v) => setAttendees((cur) => cur.map((x, j) => (j === i ? v : x)))} />
+                <AttendeeForm value={a} fields={ev.attendee_form} errors={showErrors} onChange={(v) => setAttendees((cur) => cur.map((x, j) => (j === i ? v : x)))} />
                 <div className="flex justify-end px-3 pb-3 pt-8">
                   <button onClick={() => save(i)} className="rounded bg-[#1a5ee8] px-7 py-1.5 text-[14px] text-white hover:bg-[#124bc0]">Save</button>
                 </div>
@@ -243,7 +274,7 @@ export default function Details() {
       <div className="px-4 pb-36 pt-3 md:hidden">
         {isFree && <p className="border-b border-line pb-3 text-[14px]">Registration only</p>}
         {open >= 0 && !allSaved ? (
-          <AttendeeForm mobile value={attendees[open] || { name: '', email: '', phone: '' }} errors={showErrors} onChange={(v) => setAttendees((cur) => cur.map((x, j) => (j === open ? v : x)))} />
+          <AttendeeForm mobile fields={ev.attendee_form} value={attendees[open] || { name: '', email: '', phone: '' }} errors={showErrors} onChange={(v) => setAttendees((cur) => cur.map((x, j) => (j === open ? v : x)))} />
         ) : (
           <div className="space-y-3 pt-3">
             {attendees.map((a, i) => (

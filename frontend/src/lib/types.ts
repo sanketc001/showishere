@@ -1,5 +1,16 @@
 export type City = { id: number; name: string; slug: string; state: string; is_popular: boolean }
-export type SubCategory = { id: number; name: string; slug: string; section: Section; category: string }
+export type EventTypeOption = { id: number; name: string }
+export type SubCategory = { id: number; name: string; slug: string; section: Section; category: string; types?: EventTypeOption[] }
+export type GuideQuestion = {
+  id: number; text: string; category: number | null; subcategory: number | null; event_type: number | null
+  options: { id: number; label: string; description: string }[]
+}
+export type FormFieldType = 'text' | 'checkbox' | 'dropdown' | 'calendar'
+export type FormQuestion = {
+  id: number; label: string; field_type: FormFieldType; options: string[]
+  category: number | null; subcategory: number | null; event_type: number | null
+}
+export type AttendeeFormField = { label: string; type: FormFieldType; options: string[] }
 export type Category = { id: number; name: string; slug: string; icon: string; subcategories: SubCategory[] }
 export type Section = 'events' | 'dramas' | 'sports' | 'activities'
 
@@ -10,6 +21,10 @@ export type Meta = {
   subcategories: SubCategory[]
   languages: string[]
   cancellation_reasons: string[]
+  event_languages?: string[]
+  artist_roles?: string[]
+  guide_questions?: GuideQuestion[]
+  form_questions?: FormQuestion[]
 }
 
 export type SlotTime = { date: string; time: string; end_time: string | null }
@@ -39,10 +54,11 @@ export type OrganizerPublic = {
   id: number; name: string; slug: string; logo: string; about: string; website: string
   facebook: string; twitter: string; linkedin: string; instagram: string; event_count: number
 }
-export type Slot = { id: number; date: string; start_time: string; end_time: string | null }
+export type Slot = { id: number; date: string; start_time: string; end_time: string | null; end_date?: string | null; duration_minutes?: number | null }
 export type TicketTypePublic = {
   id: number; name: string; seats_label: string; description: string; price: string; regular_price: string
   early_bird: boolean; available: number; sold_out: boolean; fast_filling: boolean; max_per_order: number
+  slot?: number | null; on_sale?: boolean; sale_start?: string | null; sale_end?: string | null
 }
 
 export type EventDetail = EventCard & {
@@ -52,6 +68,9 @@ export type EventDetail = EventCard & {
   map_url: string; organizer: OrganizerPublic; artists: Artist[]; slots: Slot[]; ticket_types: TicketTypePublic[]
   interest_count: number; interest_label: string; is_interested: boolean; seat_map: string
   contact_name: string; contact_email: string; contact_phone: string; status: string; schedule_type: string
+  repeat_mode?: string; event_format?: 'live' | 'virtual'; seat_mode?: 'general' | 'select'
+  guide?: { question: string; answer: string; description: string }[]; terms_list?: string[]
+  attendee_form?: AttendeeFormField[]
 }
 
 export type User = {
@@ -62,7 +81,7 @@ export type User = {
   organizer: { id: number; name: string; kyc_status: KycStatus } | null
   unread_notifications: number; has_password: boolean; is_staff: boolean
 }
-export type KycStatus = 'not_submitted' | 'pending' | 'approved' | 'rejected'
+export type KycStatus = 'not_submitted' | 'pending' | 'approved' | 'rejected' | 'resubmit'
 
 export type Quote = {
   lines: { ticket_type: number; name: string; qty: number; price: number; total: number; early_bird: boolean }[]
@@ -87,4 +106,4 @@ export type Order = {
   payment_ref: string; is_offline: boolean; created_at: string; paid_at: string | null; tickets: TicketItem[]
 }
 
-export type Attendee = { name: string; email: string; phone: string }
+export type Attendee = { name: string; email: string; phone: string; answers?: Record<string, string> }

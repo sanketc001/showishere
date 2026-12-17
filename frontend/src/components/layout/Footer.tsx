@@ -153,7 +153,7 @@ export default function Footer({ showPartner = true }: { showPartner?: boolean }
         <div className="hidden px-6 pb-8 pt-12 md:block lg:px-16">
           <div className="grid grid-cols-12 gap-6">
             <div className="col-span-4">
-              <Logo size="lg" />
+              <Logo />
               <p className="mt-4 max-w-[280px] pl-[62px] text-[12.5px] leading-relaxed text-gray-600">Where ideas become events, moments become memories, and people come together to experience something extraordinary.</p>
             </div>
             <ul className="col-span-2 col-start-6 mt-10 space-y-1.5 text-[13px]">

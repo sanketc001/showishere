@@ -52,6 +52,36 @@ def my_event(request, event_id):
     return get_object_or_404(Event, pk=event_id, organizer=request.user.organizer)
 
 
+def event_mode(ev):
+    """draft | pending | live | closed – mirrors eventMode() in the organizer frontend."""
+    if ev.status in (Event.Status.DRAFT, Event.Status.REJECTED):
+        return "draft"
+    if ev.status == Event.Status.PENDING:
+        return "pending"
+    if ev.status == Event.Status.LIVE:
+        last = ev.last_slot
+        if last and (last.end_date or last.date) < timezone.localdate():
+            return "closed"
+        return "live"
+    return "closed"
+
+
+FROZEN_MSG = {
+    "pending": "This event is awaiting admin approval – changes are locked until it is approved.",
+    "closed": "This event has ended or was cancelled – only the attendee list can be downloaded.",
+    "draft": "This action is available once the event is live.",
+    "live": "This action is not available for a live event.",
+}
+
+
+def frozen(ev, allowed=("draft", "live")):
+    """Response(400) if the event's mode is not in `allowed`, else None."""
+    mode = event_mode(ev)
+    if mode in allowed:
+        return None
+    return Response({"detail": FROZEN_MSG[mode], "mode": mode}, status=400)
+
+
 def page(qs, request, size=10):
     try:
         p = max(1, int(request.query_params.get("page", 1)))
@@ -96,38 +126,157 @@ def profile(request):
 def verify_contact_email(request):
     org = request.user.organizer
     email = (request.data.get("email") or "").strip().lower()
-    if not OTP.verify(email, request.data.get("code", ""), "verify"):
-        return Response({"detail": "Invalid or expired OTP."}, status=400)
+    ok, err = OTP.validate_code(email, request.data.get("code", ""), "verify")
+    if not ok:
+        return Response({"detail": err}, status=400)
     org.contact_email, org.contact_email_verified = email, True
     org.save()
     return Response(OrganizerProfileSerializer(org, context={"request": request}).data)
 
 
-@org_api(["POST"])
-def submit_kyc(request):
+KYC_DOC_TYPES = (".jpg", ".jpeg", ".pdf")
+KYC_DOC_MAX = 2 * 1024 * 1024
+
+
+def _kyc_editable(org):
+    return org.kyc_status not in (Organizer.KYC.PENDING, Organizer.KYC.APPROVED)
+
+
+@org_api(["POST", "DELETE"], PARSERS)
+def kyc_documents(request):
     org = request.user.organizer
-    ser = OrganizerProfileSerializer(org, data=request.data, partial=True, context={"request": request})
-    ser.is_valid(raise_exception=True)
-    ser.save()
-    org.refresh_from_db()
+    if not _kyc_editable(org):
+        return Response({"detail": "Your KYC is already submitted."}, status=400)
+    if request.method == "DELETE":
+        field = request.query_params.get("field")
+        if field in ("pan_document", "cheque_document"):
+            setattr(org, field, None)
+            org.save()
+        return Response(OrganizerProfileSerializer(org, context={"request": request}).data)
+    changed = False
+    for field in ("pan_document", "cheque_document"):
+        f = request.FILES.get(field)
+        if not f:
+            continue
+        if not f.name.lower().endswith(KYC_DOC_TYPES):
+            return Response({"detail": "Upload a .jpg or .pdf file only."}, status=400)
+        if f.size > KYC_DOC_MAX:
+            return Response({"detail": "File size should not be greater than 2 MB."}, status=400)
+        setattr(org, field, f)
+        changed = True
+    if not changed:
+        return Response({"detail": "Choose a file to upload."}, status=400)
+    org.kyc_step = max(org.kyc_step, 2)
+    org.save()
+    return Response(OrganizerProfileSerializer(org, context={"request": request}).data)
+
+
+def _client_ip(request):
+    fwd = (request.META.get("HTTP_X_FORWARDED_FOR") or "").split(",")[0].strip()
+    ip = fwd or request.META.get("REMOTE_ADDR", "")
+    local = not ip or ip.startswith(("127.", "10.", "192.168.", "::1", "0.")) or ip == "localhost"
+    if local:
+        given = str(request.data.get("client_ip") or "").strip()[:64]
+        if given:
+            return given
+    return ip or "unknown"
+
+
+@org_api(["GET"])
+def kyc_agreement(request):
+    from .agreement import agreement_blocks, signatory
+
+    org = request.user.organizer
+    return Response({"blocks": agreement_blocks(org), "signatory": signatory(org), "valid_months": Organizer.VALIDITY_MONTHS})
+
+
+@org_api(["POST", "DELETE"])
+def kyc_sign(request):
+    org = request.user.organizer
+    if not _kyc_editable(org):
+        return Response({"detail": "Your KYC is already submitted."}, status=400)
+    if request.method == "DELETE":
+        org.signature, org.agreement_signed_at, org.agreement_ip = "", None, ""
+        org.save()
+        return Response(OrganizerProfileSerializer(org, context={"request": request}).data)
+    sig = str(request.data.get("signature") or "")
+    if not sig.startswith("data:image/") or len(sig) > 1_500_000:
+        return Response({"detail": "Draw or upload your signature (image under 1 MB)."}, status=400)
+    org.signature = sig
+    org.agreement_signed_at = timezone.now()
+    org.agreement_ip = _client_ip(request)
+    org.kyc_step = 3
+    org.save()
+    return Response(OrganizerProfileSerializer(org, context={"request": request}).data)
+
+
+def kyc_missing(org):
     missing = [
         label for field, label in [
-            ("name", "Organization name"), ("pan_number", "PAN number"), ("state", "State"),
+            ("name", "Organization name"), ("pan_number", "PAN number"), ("state", "State"), ("address", "Address"),
             ("contact_name", "Contact person name"), ("contact_email", "Contact email"),
             ("contact_phone", "Contact mobile"), ("bank_account_name", "Account holder name"),
+            ("bank_account_type", "Type of account"), ("bank_name", "Bank name"),
             ("bank_account_number", "Account number"), ("bank_ifsc", "IFSC"),
+            ("pan_document", "PAN card upload"), ("cheque_document", "Cancelled cheque / passbook upload"),
+            ("signature", "Signed agreement"),
         ] if not getattr(org, field)
     ]
-    if missing:
-        return Response({"detail": "Please fill: " + ", ".join(missing)}, status=400)
     if not org.contact_email_verified:
-        return Response({"detail": "Please verify the contact email address."}, status=400)
+        missing.append("verified contact email")
     if not org.gst_number and not org.gst_declaration:
-        return Response({"detail": "Enter a GST number or accept the GST declaration."}, status=400)
+        missing.append("GST number or GST declaration")
+    return missing
+
+
+@org_api(["POST"])
+def submit_kyc(request):
+    from django.core.files.base import ContentFile
+
+    from config import notify
+
+    from .agreement import agreement_pdf
+
+    org = request.user.organizer
+    if not _kyc_editable(org):
+        return Response({"detail": "Your KYC is already submitted."}, status=400)
+    if request.data:
+        ser = OrganizerProfileSerializer(org, data=request.data, partial=True, context={"request": request})
+        ser.is_valid(raise_exception=True)
+        ser.save()
+        org.refresh_from_db()
+    missing = kyc_missing(org)
+    if missing:
+        return Response({"detail": "Please complete: " + ", ".join(missing) + "."}, status=400)
     org.kyc_status = Organizer.KYC.PENDING
+    org.kyc_submitted_at = timezone.now()
+    org.kyc_step = 3
+    org.kyc_note = ""
+    org.agreement_pdf.save(f"agreement-{org.pk}.pdf", ContentFile(agreement_pdf(org)), save=False)
     org.save()
-    Notification.objects.create(user=request.user, title="KYC submitted", body="Your KYC verification is in progress.")
+    Notification.objects.create(
+        user=request.user, title="KYC submitted",
+        body="Your KYC details and documents have been submitted. You will receive an email once they are verified.",
+        link="/organizer/profile",
+    )
+    notify.kyc_submitted(org)
     return Response(OrganizerProfileSerializer(org, context={"request": request}).data)
+
+
+@org_api(["GET"])
+def kyc_agreement_pdf(request):
+    from .agreement import agreement_pdf
+
+    org = request.user.organizer
+    if org.agreement_pdf and not _kyc_editable(org):
+        org.agreement_pdf.open("rb")
+        data = org.agreement_pdf.read()
+        org.agreement_pdf.close()
+    else:
+        data = agreement_pdf(org)
+    resp = HttpResponse(data, content_type="application/pdf")
+    resp["Content-Disposition"] = 'attachment; filename="ShowIsHere-Agreement.pdf"'
+    return resp
 
 
 # ---- dashboard ------------------------------------------------------------------
@@ -259,6 +408,9 @@ def queries(request):
 def events(request):
     org = request.user.organizer
     if request.method == "POST":
+        blocked = create_event_block(org)
+        if blocked:
+            return Response({"detail": blocked}, status=403)
         ser = EventWriteSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         ev = ser.save(organizer=org, status=Event.Status.DRAFT)
@@ -272,6 +424,15 @@ def events(request):
     if status:
         qs = qs.filter(status=status)
     return Response(EventOrgListSerializer(qs, many=True, context={"request": request}).data)
+
+
+def create_event_block(org):
+    """Same rule as canCreateEvent() in the frontend; returns an error message or ''."""
+    if org.kyc_status == Organizer.KYC.APPROVED:
+        return "Your KYC has expired, please renew." if org.kyc_expired else ""
+    if org.kyc_status == Organizer.KYC.PENDING:
+        return "" if not org.events.exists() else "While your KYC is being verified you can create only one event."
+    return "Complete your KYC to create events."
 
 
 def _save_images(ev, request):
@@ -298,16 +459,12 @@ def event_detail(request, event_id):
         ev.delete()
         return Response(status=204)
     if request.method == "PATCH":
-        if ev.status in (Event.Status.CANCELLED, Event.Status.COMPLETED):
-            return Response({"detail": "This event can no longer be edited."}, status=400)
-        data = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
-        if hasattr(data, "getlist") and "hashtags" in data:
-            import json
-
-            try:
-                data["hashtags"] = json.loads(data["hashtags"])
-            except (TypeError, ValueError):
-                data["hashtags"] = [h for h in str(data["hashtags"]).split(",") if h]
+        blocked = frozen(ev)
+        if blocked:
+            return blocked
+        data = _json_fields(request.data)
+        if event_mode(ev) == "live":
+            return _live_edit(request, ev, data)
         ser = EventWriteSerializer(ev, data=data, partial=True)
         ser.is_valid(raise_exception=True)
         ev = ser.save()
@@ -315,9 +472,77 @@ def event_detail(request, event_id):
     return Response(EventOrgDetailSerializer(ev, context={"request": request}).data)
 
 
+JSON_FIELDS = ("hashtags", "guide_answers", "attendee_form", "seat_map_layout")
+
+
+def _json_fields(raw):
+    """Multipart bodies carry JSON fields as strings – decode them."""
+    import json
+
+    data = raw.copy() if hasattr(raw, "copy") else dict(raw)
+    if hasattr(raw, "getlist"):
+        data = {k: raw.get(k) for k in raw.keys() if k not in raw.FILES} if hasattr(raw, "FILES") else {k: raw.get(k) for k in raw.keys()}
+        for k in JSON_FIELDS:
+            if k in data and isinstance(data[k], str):
+                try:
+                    data[k] = json.loads(data[k])
+                except ValueError:
+                    data[k] = [h for h in data[k].split(",") if h] if k == "hashtags" else {}
+    return data
+
+
+LIVE_FIELDS = ("title", "description", "min_age", "guide_answers", "contact_name", "contact_email", "contact_phone")
+
+
+def _live_edit(request, ev, data):
+    """Edits to a live event are queued in pending_changes until an admin approves them."""
+    from django.core.files.storage import default_storage
+
+    data = {k: v for k, v in data.items() if k not in ("wizard_step",) and k not in request.FILES}
+    extra = [k for k in data if k not in LIVE_FIELDS]
+    if extra:
+        return Response({"detail": "For a live event only the title, description, artists, banner, minimum age, event guide and contact details can be changed."}, status=400)
+    ser = EventWriteSerializer(ev, data=data, partial=True)
+    ser.is_valid(raise_exception=True)
+    changes = dict(ev.pending_changes or {})
+    for k, v in ser.validated_data.items():
+        if getattr(ev, k) != v:
+            changes[k] = v
+        else:
+            changes.pop(k, None)
+    for field in ("banner", "thumbnail"):
+        f = request.FILES.get(field)
+        if f:
+            if f.size > 8 * 1024 * 1024:
+                return Response({"detail": "Images must be under 8 MB."}, status=400)
+            changes[field] = default_storage.save(f"events/pending/{ev.id}-{field}-{f.name}", f)
+    if request.FILES.get("seat_map"):
+        return Response({"detail": "The seat map of a live event can't be changed."}, status=400)
+    _queue_changes(request, ev, changes)
+    return Response(EventOrgDetailSerializer(ev, context={"request": request}).data)
+
+
+def _queue_changes(request, ev, changes):
+    from config import notify
+
+    ev.pending_changes = changes
+    ev.changes_submitted_at = timezone.now() if changes else None
+    ev.save(update_fields=["pending_changes", "changes_submitted_at", "updated_at"])
+    if changes:
+        notify.event_changes_submitted(ev)
+        Notification.objects.create(user=request.user, title="Changes sent for approval", body=f"Your changes to {ev.title} will appear after admin approval.", link=f"/organizer/events/{ev.id}/details")
+
+
 @org_api(["PUT"])
 def event_slots(request, event_id):
     ev = my_event(request, event_id)
+    blocked = frozen(ev, ("draft",))
+    if blocked:
+        return blocked
+    schedule = request.data.get("schedule_type") or ev.schedule_type
+    repeat = request.data.get("repeat_mode") or ""
+    if repeat not in ("", "daily", "weekly"):
+        return Response({"detail": "Invalid repeat mode."}, status=400)
     slots = request.data.get("slots") or []
     parsed = []
     for s in slots:
@@ -325,36 +550,64 @@ def event_slots(request, event_id):
             d = dt.date.fromisoformat(s["date"])
             st = dt.time.fromisoformat(s["start_time"][:5])
             et = dt.time.fromisoformat(s["end_time"][:5]) if s.get("end_time") else None
+            ed = dt.date.fromisoformat(s["end_date"]) if s.get("end_date") else None
         except (KeyError, ValueError, TypeError):
             return Response({"detail": "Each date needs a valid date and start time."}, status=400)
-        if et and et <= st:
+        if ed and ed == d:
+            ed = None
+        if ed and ed < d:
+            return Response({"detail": "End date can't be before the start date."}, status=400)
+        if et and not ed and et <= st:
             return Response({"detail": "End time must be after start time."}, status=400)
-        parsed.append((d, st, et))
+        parsed.append((d, st, ed, et))
     if not parsed:
         return Response({"detail": "Add at least one date."}, status=400)
+    if schedule == "single" and len(parsed) > 1:
+        return Response({"detail": "A single event has one date & time."}, status=400)
+    if len(set((d, st) for d, st, _, _ in parsed)) != len(parsed):
+        return Response({"detail": "The same date & start time is added twice."}, status=400)
+    if repeat == "weekly":
+        first = min(d for d, _, _, _ in parsed)
+        if any((d - first).days > 6 for d, _, _, _ in parsed):
+            return Response({"detail": "Weekly shows can only be added for 7 days from the first date."}, status=400)
+    parsed.sort(key=lambda x: (x[0], x[1]))
     with transaction.atomic():
         keep = []
         existing = list(ev.slots.all())
-        for i, (d, st, et) in enumerate(parsed):
+        for i, (d, st, ed, et) in enumerate(parsed):
             if i < len(existing):
                 slot = existing[i]
-                slot.date, slot.start_time, slot.end_time = d, st, et
+                slot.date, slot.start_time, slot.end_date, slot.end_time = d, st, ed, et
                 slot.save()
             else:
-                slot = EventSlot.objects.create(event=ev, date=d, start_time=st, end_time=et)
+                slot = EventSlot.objects.create(event=ev, date=d, start_time=st, end_date=ed, end_time=et)
             keep.append(slot.id)
         ev.slots.exclude(id__in=keep).filter(orders__isnull=True).delete()
-        if request.data.get("schedule_type"):
-            ev.schedule_type = request.data["schedule_type"]
-            ev.save(update_fields=["schedule_type"])
+        ev.schedule_type = schedule if schedule in ("single", "recurring") else ev.schedule_type
+        ev.repeat_mode = repeat if ev.schedule_type == "recurring" else ""
+        first = ev.first_slot
+        if first and first.duration_minutes:
+            ev.duration_minutes = first.duration_minutes
+        ev.save(update_fields=["schedule_type", "repeat_mode", "duration_minutes", "updated_at"])
     return Response(EventOrgDetailSerializer(ev, context={"request": request}).data)
 
 
 @org_api(["PUT"])
 def event_artists(request, event_id):
     ev = my_event(request, event_id)
-    ids = request.data.get("ids") or []
-    ev.artists.set(Artist.objects.filter(id__in=ids))
+    blocked = frozen(ev)
+    if blocked:
+        return blocked
+    ids = list(Artist.objects.filter(id__in=request.data.get("ids") or []).values_list("id", flat=True))
+    if event_mode(ev) == "live":
+        changes = dict(ev.pending_changes or {})
+        if set(ids) != set(ev.artists.values_list("id", flat=True)):
+            changes["artists"] = ids
+        else:
+            changes.pop("artists", None)
+        _queue_changes(request, ev, changes)
+    else:
+        ev.artists.set(ids)
     return Response(EventOrgDetailSerializer(ev, context={"request": request}).data)
 
 
@@ -372,8 +625,20 @@ def validate_for_submit(ev):
         errors.append("venue and city")
     if not ev.ticket_types.exists():
         errors.append("at least one ticket type")
-    if not (ev.contact_name and (ev.contact_email or ev.contact_phone)):
-        errors.append("contact person")
+    elif ev.slots.count() > 1:
+        missing = ev.slots.exclude(ticket_types__isnull=False)
+        if missing.exists() and not ev.ticket_types.filter(slot__isnull=True).exists():
+            errors.append("tickets for every date & time")
+    if not ev.artists.exists():
+        errors.append("at least one artist")
+    if not [h for h in (ev.hashtags or []) if h]:
+        errors.append("at least one hashtag")
+    if ev.seat_mode == Event.SeatMode.SELECT and not (ev.seat_map or ev.seat_map_layout):
+        errors.append("a seat map (Select your seat)")
+    if len(ev.title) > Event.TITLE_MAX:
+        errors.append(f"a title within {Event.TITLE_MAX} characters")
+    if not (ev.contact_name and ev.contact_phone):
+        errors.append("contact name and mobile")
     return errors
 
 
@@ -383,14 +648,18 @@ def event_submit(request, event_id):
     org = request.user.organizer
     if ev.status not in (Event.Status.DRAFT, Event.Status.REJECTED):
         return Response({"detail": "This event was already submitted."}, status=400)
-    if org.kyc_status == Organizer.KYC.NOT_SUBMITTED:
+    if org.kyc_status not in (Organizer.KYC.APPROVED, Organizer.KYC.PENDING):
         return Response({"detail": "Complete your KYC before submitting events."}, status=400)
     errors = validate_for_submit(ev)
     if errors:
         return Response({"detail": "Please add: " + ", ".join(errors) + "."}, status=400)
+    from config import notify
+
     ev.status = Event.Status.PENDING
     ev.rejection_reason = ""
+    ev.submitted_at = timezone.now()
     ev.save()
+    notify.event_submitted(ev)
     Notification.objects.create(user=request.user, title="Event submitted", body=f"{ev.title} is pending approval.", link="/organizer/events")
     return Response(EventOrgDetailSerializer(ev, context={"request": request}).data)
 
@@ -398,6 +667,9 @@ def event_submit(request, event_id):
 @org_api(["POST"])
 def event_duplicate(request, event_id):
     src = my_event(request, event_id)
+    blocked = create_event_block(request.user.organizer)
+    if blocked:
+        return Response({"detail": blocked}, status=403)
     with transaction.atomic():
         artists = list(src.artists.all())
         slots = list(src.slots.all())
@@ -424,22 +696,27 @@ def event_duplicate(request, event_id):
     return Response(EventOrgListSerializer(ev, context={"request": request}).data, status=201)
 
 
-@org_api(["POST"])
-def event_toggle_live(request, event_id):
-    ev = my_event(request, event_id)
-    if ev.status != Event.Status.LIVE:
-        return Response({"detail": "Only live events can be paused."}, status=400)
-    ev.is_paused = not ev.is_paused
-    ev.save(update_fields=["is_paused"])
-    return Response({"is_paused": ev.is_paused})
+def _cancel_info(r):
+    if not r:
+        return None
+    return {
+        "request_id": r.request_id, "reason": r.reason, "description": r.description, "status": r.status,
+        "admin_note": r.admin_note, "created_at": r.created_at, "decided_at": r.decided_at,
+    }
 
 
 @org_api(["GET", "POST"], PARSERS)
 def event_cancel(request, event_id):
+    from config import notify
+
     ev = my_event(request, event_id)
     if request.method == "GET":
-        r = ev.cancellation_requests.first()
-        return Response({"request": {"reason": r.reason, "status": r.status, "created_at": r.created_at} if r else None, "reasons": CancellationRequest.REASONS})
+        return Response({
+            "request": _cancel_info(ev.cancellation_requests.first()), "reasons": CancellationRequest.REASONS,
+            "can_request": event_mode(ev) == "live",
+        })
+    if event_mode(ev) != "live":
+        return Response({"detail": "Only live events can be cancelled."}, status=400)
     reason = (request.data.get("reason") or "").strip()
     desc = (request.data.get("description") or "").strip()
     if not reason or not desc:
@@ -449,11 +726,12 @@ def event_cancel(request, event_id):
     f = request.FILES.get("attachment")
     if f and f.size > 5 * 1024 * 1024:
         return Response({"detail": "Attachment must be under 5 MB."}, status=400)
-    if ev.status == Event.Status.DRAFT:
-        ev.status = Event.Status.CANCELLED
-        ev.save()
-    CancellationRequest.objects.create(event=ev, reason=reason[:80], description=desc[:1000], attachment=f)
-    return Response({"ok": True, "detail": "Cancellation request submitted. Our team will get back to you."})
+    r = CancellationRequest.objects.create(event=ev, reason=reason[:80], description=desc[:1000], attachment=f)
+    notify.cancellation_requested(r)
+    return Response({
+        "ok": True, "request": _cancel_info(r),
+        "detail": f"Cancellation request {r.request_id} submitted. Our team will get back to you.",
+    })
 
 
 # ---- tickets -------------------------------------------------------------------
@@ -462,28 +740,64 @@ def event_cancel(request, event_id):
 def ticket_types(request, event_id):
     ev = my_event(request, event_id)
     if request.method == "POST":
-        ser = TicketTypeOrgSerializer(data=request.data)
-        ser.is_valid(raise_exception=True)
-        if ev.is_free:
-            ser.save(event=ev, price=0)
-        else:
-            ser.save(event=ev)
-    return Response(TicketTypeOrgSerializer(ev.ticket_types.all(), many=True).data)
+        blocked = frozen(ev)
+        if blocked:
+            return blocked
+        data = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+        copy_all = str(data.pop("copy_to_all", "")).lower() in ("1", "true", "yes")
+        slot_id = data.get("slot") or None
+        slots = list(ev.slots.all())
+        if slot_id and not any(s.id == int(slot_id) for s in slots):
+            return Response({"detail": "Invalid date & time."}, status=400)
+        if not slot_id and len(slots) == 1:
+            slot_id = slots[0].id
+        targets = [s.id for s in slots] if copy_all and slots else [int(slot_id) if slot_id else None]
+        if not slot_id and not copy_all and len(slots) > 1:
+            return Response({"detail": "Choose the date & time for this ticket."}, status=400)
+        with transaction.atomic():
+            for sid in targets:
+                ser = TicketTypeOrgSerializer(data={**data, "slot": sid})
+                ser.is_valid(raise_exception=True)
+                if ev.is_free:
+                    ser.save(event=ev, price=0, eb_price=None, eb_quantity=0)
+                else:
+                    ser.save(event=ev)
+    return Response(TicketTypeOrgSerializer(ev.ticket_types.select_related("slot"), many=True).data)
+
+
+LIVE_TICKET_FIELDS = ("quantity", "eb_price", "eb_quantity", "eb_start", "eb_end", "is_paused", "sale_end")
 
 
 @org_api(["PATCH", "DELETE"])
 def ticket_type_detail(request, ticket_id):
     tt = get_object_or_404(TicketType, pk=ticket_id, event__organizer=request.user.organizer)
+    mode = event_mode(tt.event)
     if request.method == "DELETE":
+        if mode != "draft":
+            return Response({"detail": "Tickets of a submitted event can't be deleted. Pause it instead."}, status=400)
         if tt.tickets.exists():
             return Response({"detail": "Tickets were already sold. Pause this ticket instead."}, status=400)
         tt.delete()
         return Response(status=204)
-    ser = TicketTypeOrgSerializer(tt, data=request.data, partial=True)
+    blocked = frozen(tt.event)
+    if blocked:
+        return blocked
+    data = dict(request.data)
+    if mode == "live":
+        data.pop("slot", None)
+        if "name" in data and str(data["name"]).strip() != tt.name:
+            return Response({"detail": "Ticket name can't be changed for a live event."}, status=400)
+        if "price" in data and data["price"] not in (None, "") and Decimal(str(data["price"])) != tt.price:
+            return Response({"detail": "Ticket price can't be changed for a live event."}, status=400)
+        data = {k: v for k, v in data.items() if k in LIVE_TICKET_FIELDS}
+    ser = TicketTypeOrgSerializer(tt, data=data, partial=True)
     ser.is_valid(raise_exception=True)
     if "quantity" in ser.validated_data and ser.validated_data["quantity"] < tt.sold():
         return Response({"detail": f"Quantity can't be lower than tickets sold ({tt.sold()})."}, status=400)
-    ser.save()
+    if tt.event.is_free:
+        ser.save(price=0, eb_price=None, eb_quantity=0)
+    else:
+        ser.save()
     return Response(TicketTypeOrgSerializer(tt).data)
 
 
@@ -493,6 +807,9 @@ def ticket_type_detail(request, ticket_id):
 def discounts(request, event_id):
     ev = my_event(request, event_id)
     if request.method == "POST":
+        blocked = frozen(ev)
+        if blocked:
+            return blocked
         ser = DiscountSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         code = (ser.validated_data.get("code") or "").upper()
@@ -511,6 +828,9 @@ def discounts(request, event_id):
 @org_api(["PATCH", "DELETE"])
 def discount_detail(request, discount_id):
     d = get_object_or_404(Discount, pk=discount_id, event__organizer=request.user.organizer)
+    blocked = frozen(d.event)
+    if blocked:
+        return blocked
     if request.method == "DELETE":
         d.delete()
         return Response(status=204)
@@ -590,6 +910,13 @@ def event_overview(request, event_id):
     })
 
 
+def _slot_label(slot):
+    if not slot:
+        return "All dates"
+    end = f" to {slot.end_time:%I:%M %p}" if slot.end_time else ""
+    return f"{slot.date:%a, %d %b} · {slot.start_time:%I:%M %p}{end}"
+
+
 @org_api(["GET"])
 def attendees(request, event_id):
     ev = my_event(request, event_id)
@@ -602,32 +929,62 @@ def attendees(request, event_id):
         base = base.filter(ticket_type_id=tt)
     order = "-order__created_at" if request.query_params.get("sort") != "oldest" else "order__created_at"
     online = base.filter(is_offline=False).order_by(order)
-    offline = base.filter(is_offline=True).order_by(order)
+    offline = base.filter(is_offline=True).exclude(status=Ticket.Status.CANCELLED).order_by(order)
     online_page, online_meta = page(online, request, 8)
+    labels = []
+    for t in online_page:
+        for a in t.form_answers or []:
+            if a.get("label") and a["label"] not in labels:
+                labels.append(a["label"])
+    slots = list(ev.slots.all())
     return Response({
+        "mode": event_mode(ev),
         "total": base.exclude(status="cancelled").count(),
         "online": AttendeeSerializer(online_page, many=True).data,
         "online_meta": online_meta,
-        "offline": AttendeeSerializer(offline[:100], many=True).data,
+        "form_labels": labels,
+        "offline": AttendeeSerializer(offline[:200], many=True).data,
         "offline_count": offline.count(),
-        "ticket_types": [{"id": t.id, "name": t.name, "available": t.available()} for t in ev.ticket_types.all()],
+        "slots": [{"id": s.id, "label": _slot_label(s)} for s in slots],
+        "ticket_types": [
+            {"id": t.id, "name": t.name, "available": t.available(), "slot": t.slot_id}
+            for t in ev.ticket_types.all()
+        ],
     })
 
 
 @org_api(["POST"])
 def add_offline(request, event_id):
     ev = my_event(request, event_id)
+    blocked = frozen(ev, ("live",))
+    if blocked:
+        return blocked
     tt = get_object_or_404(TicketType, pk=request.data.get("ticket_type"), event=ev)
+    slots = list(ev.slots.all())
+    slot = None
+    if request.data.get("slot"):
+        slot = next((s for s in slots if str(s.id) == str(request.data["slot"])), None)
+        if not slot:
+            return Response({"detail": "Select a valid event date."}, status=400)
+    elif len(slots) == 1:
+        slot = slots[0]
+    elif tt.slot_id:
+        slot = tt.slot
+    else:
+        return Response({"detail": "Select the event date."}, status=400)
+    if tt.slot_id and slot and tt.slot_id != slot.id:
+        return Response({"detail": "This ticket type is not sold for the selected date."}, status=400)
     try:
         qty = int(request.data.get("qty", 1))
     except (TypeError, ValueError):
         qty = 0
     if qty < 1 or qty > 500:
         return Response({"detail": "Quantity must be between 1 and 500."}, status=400)
+    # Offline tickets use up existing inventory – they never add to a ticket's quantity.
     if qty > tt.available():
         return Response({"detail": f"Only {tt.available()} {tt.name} tickets left."}, status=400)
     with transaction.atomic():
-        order = Order.objects.create(event=ev, slot=ev.first_slot, buyer_name="Offline", status=Order.Status.PAID, payment_method="OFFLINE", is_offline=True, paid_at=timezone.now())
+        order = Order.objects.create(event=ev, slot=slot, buyer_name="Offline", status=Order.Status.PAID, payment_method="OFFLINE", is_offline=True, paid_at=timezone.now())
         for _ in range(qty):
             Ticket.objects.create(order=order, ticket_type=tt, price=0, is_offline=True, attendee_name="Guest")
     return Response({"ok": True, "detail": f"{qty} offline ticket(s) added."}, status=201)
@@ -640,14 +997,50 @@ def _org_ticket(request, code):
 @org_api(["DELETE"])
 def ticket_delete(request, code):
     t = _org_ticket(request, code)
+    if not t.is_offline:
+        return Response({"detail": "Online tickets can't be deleted."}, status=400)
+    blocked = frozen(t.order.event, ("live",))
+    if blocked:
+        return blocked
     t.status = Ticket.Status.CANCELLED
     t.save(update_fields=["status"])
     return Response(status=204)
 
 
+@org_api(["GET"])
+def ticket_pdf(request, code):
+    from orders.tickets import tickets_pdf
+
+    t = _org_ticket(request, code)
+    if t.status == Ticket.Status.CANCELLED:
+        return Response({"detail": "This ticket was deleted."}, status=400)
+    resp = HttpResponse(tickets_pdf([t]), content_type="application/pdf")
+    resp["Content-Disposition"] = f'attachment; filename="e-ticket-{t.code}.pdf"'
+    return resp
+
+
+@org_api(["GET"])
+def offline_tickets_pdf(request, event_id):
+    from orders.tickets import tickets_pdf
+
+    ev = my_event(request, event_id)
+    tickets = list(
+        Ticket.objects.filter(order__event=ev, order__status="paid", is_offline=True)
+        .exclude(status=Ticket.Status.CANCELLED).select_related("ticket_type", "order", "order__event", "order__slot")
+    )
+    if not tickets:
+        return Response({"detail": "No offline tickets yet."}, status=400)
+    resp = HttpResponse(tickets_pdf(tickets), content_type="application/pdf")
+    resp["Content-Disposition"] = f'attachment; filename="offline-e-tickets-{ev.slug}.pdf"'
+    return resp
+
+
 @org_api(["POST"])
 def ticket_resend(request, code):
     t = _org_ticket(request, code)
+    blocked = frozen(t.order.event, ("live",))
+    if blocked:
+        return blocked
     sent = email_tickets(t.order, t.attendee_email or t.order.buyer_email)
     return Response({"ok": sent, "detail": "Ticket sent to the booking email." if sent else "No email on this booking."})
 
@@ -655,6 +1048,9 @@ def ticket_resend(request, code):
 @org_api(["POST"])
 def ticket_transfer(request, code):
     t = _org_ticket(request, code)
+    blocked = frozen(t.order.event, ("live",))
+    if blocked:
+        return blocked
     name = (request.data.get("name") or "").strip()
     email = (request.data.get("email") or "").strip()
     if not name or "@" not in email:
@@ -669,6 +1065,9 @@ def ticket_transfer(request, code):
 @org_api(["POST"])
 def ticket_message(request, code):
     t = _org_ticket(request, code)
+    blocked = frozen(t.order.event, ("live",))
+    if blocked:
+        return blocked
     msg = (request.data.get("message") or "").strip()
     if not msg:
         return Response({"detail": "Write a message."}, status=400)
@@ -689,10 +1088,23 @@ def attendees_export(request, event_id):
     wb = Workbook()
     ws = wb.active
     ws.title = "Online"
-    ws.append(["Ticket ID", "Booking ID", "Name", "Email", "Phone", "Ticket Type", "Price", "Status", "Registered", "Checked in"])
     base = Ticket.objects.filter(order__event=ev, order__status="paid").select_related("ticket_type", "order")
-    for t in base.filter(is_offline=False):
-        ws.append([t.code, t.order.booking_id, t.attendee_name, t.attendee_email, t.attendee_phone, t.ticket_type.name, float(t.price), t.get_status_display(), timezone.localtime(t.order.created_at).strftime("%d %b %Y %I:%M %p"), timezone.localtime(t.checked_in_at).strftime("%d %b %Y %I:%M %p") if t.checked_in_at else ""])
+    online = list(base.filter(is_offline=False))
+    labels = []
+    for t in online:
+        for a in t.form_answers or []:
+            if a.get("label") and a["label"] not in labels:
+                labels.append(a["label"])
+    # Attendee-form answers follow the registration time.
+    ws.append(["Ticket ID", "Booking ID", "Name", "Email", "Phone", "Ticket Type", "Price", "Status", "Registered", *labels, "Checked in"])
+    for t in online:
+        answers = {a.get("label"): a.get("answer", "") for a in t.form_answers or []}
+        ws.append([
+            t.code, t.order.booking_id, t.attendee_name, t.attendee_email, t.attendee_phone, t.ticket_type.name, float(t.price),
+            t.get_status_display(), timezone.localtime(t.order.created_at).strftime("%d %b %Y %I:%M %p"),
+            *[", ".join(map(str, v)) if isinstance(v, list) else str(v or "") for v in (answers.get(l, "") for l in labels)],
+            timezone.localtime(t.checked_in_at).strftime("%d %b %Y %I:%M %p") if t.checked_in_at else "",
+        ])
     ws2 = wb.create_sheet("Offline")
     ws2.append(["Ticket ID", "Ticket Type", "Price", "Status", "Added On"])
     for t in base.filter(is_offline=True):
@@ -710,6 +1122,9 @@ def attendees_export(request, event_id):
 def gates(request, event_id):
     ev = my_event(request, event_id)
     if request.method == "POST":
+        blocked = frozen(ev)
+        if blocked:
+            return blocked
         name = (request.data.get("name") or "").strip()
         if not name:
             return Response({"detail": "Gate name is required."}, status=400)
@@ -723,6 +1138,9 @@ def gates(request, event_id):
 @org_api(["PATCH", "DELETE"])
 def gate_detail(request, gate_id):
     g = get_object_or_404(Gate, pk=gate_id, event__organizer=request.user.organizer)
+    blocked = frozen(g.event)
+    if blocked:
+        return blocked
     if request.method == "DELETE":
         g.delete()
         return Response(status=204)
@@ -738,6 +1156,9 @@ def gate_detail(request, gate_id):
 def staff(request, event_id):
     ev = my_event(request, event_id)
     if request.method == "POST":
+        blocked = frozen(ev)
+        if blocked:
+            return blocked
         ser = StaffSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         gate = ser.validated_data.get("gate")
@@ -751,6 +1172,9 @@ def staff(request, event_id):
 @org_api(["PATCH", "DELETE"])
 def staff_detail(request, staff_id):
     s = get_object_or_404(CheckinStaff, pk=staff_id, event__organizer=request.user.organizer)
+    blocked = frozen(s.event)
+    if blocked:
+        return blocked
     if request.method == "DELETE":
         s.delete()
         return Response(status=204)
@@ -775,6 +1199,7 @@ def checkin_stats(ev):
             "id": g.id, "name": g.name, "assigned": assigned, "checked_in": done,
             "percent": round(done * 100 / assigned) if assigned else 0,
             "staff": len(staff_list), "active": sum(1 for s in staff_list if s.is_online),
+            "online": any(s.is_online for s in staff_list),
         })
     by_type = []
     for tt in ev.ticket_types.all():
@@ -799,6 +1224,7 @@ def checkin_overview(request, event_id):
     ev = my_event(request, event_id)
     logs = CheckinLog.objects.filter(event=ev, result="success").select_related("ticket", "ticket__ticket_type", "staff", "gate")[:20]
     return Response({
+        "mode": event_mode(ev),
         "stats": checkin_stats(ev),
         "live": [
             {
@@ -892,8 +1318,8 @@ def statement(request):
 @org_api(["POST"])
 def request_payout(request):
     org = request.user.organizer
-    if org.kyc_status != Organizer.KYC.APPROVED:
-        return Response({"detail": "Payouts are available once your KYC is approved."}, status=400)
+    if not org.kyc_active:
+        return Response({"detail": "Payouts are available once your KYC is approved and active."}, status=400)
     available = wallet_numbers(org)["funds_available"]
     try:
         amount = money(request.data.get("amount") or available)

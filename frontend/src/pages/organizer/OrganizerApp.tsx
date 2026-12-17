@@ -2,6 +2,7 @@ import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { PageLoader } from '../../components/ui'
 import { useAuth } from '../../lib/auth'
 import Dashboard from './Dashboard'
+import { Favorites, MyTickets } from './BuyerPages'
 import Attendees from './event/Attendees'
 import CheckIn from './event/CheckIn'
 import EventDetails from './event/Details'
@@ -40,6 +41,8 @@ export default function OrganizerApp() {
           <Route path="paycheque" element={<Paycheque />} />
           <Route path="report" element={<Report />} />
           <Route path="profile" element={<Profile />} />
+          <Route path="my-tickets" element={<MyTickets />} />
+          <Route path="favorites" element={<Favorites />} />
         </Route>
         <Route path="events/:id" element={<PortalShell variant="event" />}>
           <Route index element={<EventOverview />} />

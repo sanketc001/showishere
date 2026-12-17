@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import clsx from 'clsx'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ExclamationCircle, ThreeDotsVertical } from 'react-bootstrap-icons'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { api } from '../../lib/api'
 import type { OrgEvent, OrgProfile } from './types'
 
@@ -108,15 +108,19 @@ export function Menu({ items, className = '' }: { items: { label: ReactNode; ico
 }
 
 export function KycNotice({ status }: { status?: string }) {
-  if (status !== 'pending' && status !== 'rejected' && status !== 'not_submitted') return null
-  const text = status === 'pending'
-    ? 'Your KYC verification is in progress. Events go live once KYC and the event are approved.'
-    : status === 'rejected'
-      ? 'Your KYC was rejected. Please review your details on the profile page and submit again.'
-      : 'Complete your KYC to publish events and receive payouts.'
+  const texts: Record<string, string> = {
+    not_submitted: 'Complete your KYC to publish events and receive payouts.',
+    pending: 'Your KYC verification is in progress. You can create one event meanwhile; events go live once KYC and the event are approved.',
+    rejected: 'Your KYC was rejected. Please review your details and submit again.',
+    resubmit: 'Your KYC needs a few changes. Please review your details and submit again.',
+    expired: 'Your organizer profile has expired (11 months). Please renew your KYC to keep publishing events.',
+  }
+  const text = status ? texts[status] : ''
+  if (!text) return null
   return (
     <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
       <ExclamationCircle className="shrink-0" /> {text}
+      {status !== 'pending' && <Link to="/organizer/kyc" className="ml-auto shrink-0 font-medium text-accent hover:underline">{status === 'not_submitted' ? 'Complete KYC' : 'Update KYC'}</Link>}
     </div>
   )
 }
@@ -156,3 +160,54 @@ export function fileToPreview(f: File | null | undefined) {
 }
 
 export const CHART_COLORS = ['#1a5ee8', '#7cb342', '#a033c9', '#c7b52b', '#22b8a6', '#f59e0b', '#ef4444', '#94a3b8']
+
+/**
+ * What an organizer may do with an event, from its status:
+ * - draft / rejected: everything editable, can be deleted (draft only)
+ * - pending: every tab frozen until admin approval
+ * - live: limited edits (Event.LIVE_EDITABLE, re-approved by admin), tickets qty/EB only, cancel via Settings
+ * - closed (completed / cancelled): only "Download list" on Export list works
+ */
+export type EventMode = 'draft' | 'pending' | 'live' | 'closed'
+
+export function eventMode(ev?: { status: string; display_status?: string } | null): EventMode {
+  if (!ev) return 'pending'
+  const s = ev.display_status || ev.status
+  if (s === 'draft' || s === 'rejected') return 'draft'
+  if (s === 'pending') return 'pending'
+  if (s === 'live') return 'live'
+  return 'closed'
+}
+
+export function FrozenNotice({ mode }: { mode: EventMode }) {
+  if (mode !== 'pending' && mode !== 'closed') return null
+  return (
+    <div className="mb-4 flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm text-gray-600">
+      <ExclamationCircle className="shrink-0" />
+      {mode === 'pending'
+        ? 'This event is awaiting admin approval. Everything is read-only until it is approved.'
+        : 'This event has ended or was cancelled. Only the attendee list download is available.'}
+    </div>
+  )
+}
+
+/**
+ * KYC gate for "Create new event":
+ * not submitted / rejected / resubmit -> blocked; pending (awaiting admin) -> only one event; approved -> unlimited.
+ */
+export function canCreateEvent(kyc: string | undefined, eventCount: number): { ok: boolean; reason: string } {
+  if (kyc === 'approved') return { ok: true, reason: '' }
+  if (kyc === 'pending') {
+    return eventCount < 1
+      ? { ok: true, reason: '' }
+      : { ok: false, reason: 'While your KYC is being verified you can create only one event.' }
+  }
+  return { ok: false, reason: 'Complete your KYC to create events.' }
+}
+
+/** Where an organizer lands after login: new / returned KYC -> KYC form, KYC under review -> profile, verified -> dashboard. */
+export function orgHomeFor(kyc?: string | null) {
+  if (kyc === 'approved') return '/organizer'
+  if (kyc === 'pending') return '/organizer/profile'
+  return '/organizer/kyc'
+}

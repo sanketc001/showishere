@@ -6,6 +6,7 @@ import { api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { useToast } from '../../lib/toast'
 import type { User } from '../../lib/types'
+import { orgHomeFor } from './shared'
 
 type Mode = 'mobile' | 'otp' | 'password' | 'forgot' | 'forgot-otp' | 'reset'
 type LoginResp = { access: string; refresh: string; user: User; is_new?: boolean; organizer_new?: boolean }
@@ -15,6 +16,44 @@ const BENEFITS = [
   { icon: <Clock size={18} />, title: 'Go Live in Minutes', text: 'Publish your event within just 15 minutes! Add event details, dates, seat maps and BAM! Your event is ready.' },
   { icon: <BarChart size={18} />, title: 'See Every Sale Details', text: 'Track event sales, daily ticketing, get daily insights and more in real time.' },
 ]
+
+type BenefitItem = (typeof BENEFITS)[number]
+
+function Benefit({ b }: { b: BenefitItem }) {
+  return (
+    <div className="flex gap-4">
+      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-tint text-brand">{b.icon}</span>
+      <div>
+        <h3 className="text-lg font-semibold text-brand">{b.title}</h3>
+        <p className="mt-1 max-w-sm text-[15px] leading-relaxed text-gray-800">{b.text}</p>
+      </div>
+    </div>
+  )
+}
+
+/** Mobile: the three benefits as an auto-advancing slider above the form. */
+function BenefitSlider() {
+  const [i, setI] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setI((x) => (x + 1) % BENEFITS.length), 3500)
+    return () => clearInterval(t)
+  }, [])
+  return (
+    <div className="bg-white px-6 pb-6 pt-6 lg:hidden">
+      <Link to="/" className="mb-5 inline-block" aria-label="ShowIsHere home"><Logo /></Link>
+      <div className="overflow-hidden">
+        <div className="flex transition-transform duration-500" style={{ transform: `translateX(-${i * 100}%)` }}>
+          {BENEFITS.map((b) => <div key={b.title} className="w-full shrink-0 pr-2"><Benefit b={b} /></div>)}
+        </div>
+      </div>
+      <div className="mt-4 flex justify-center gap-2">
+        {BENEFITS.map((b, k) => (
+          <button key={b.title} aria-label={`Show benefit ${k + 1}`} onClick={() => setI(k)} className={`h-2 rounded-full transition-all ${k === i ? 'w-5 bg-accent' : 'w-2 bg-gray-300'}`} />
+        ))}
+      </div>
+    </div>
+  )
+}
 
 function useCountdown() {
   const [left, setLeft] = useState(0)
@@ -46,8 +85,7 @@ export default function OrgLogin() {
 
   const done = (r: LoginResp) => {
     signIn(r)
-    const kyc = r.user.organizer?.kyc_status
-    navigate(kyc === 'not_submitted' || !kyc ? '/organizer/kyc' : '/organizer', { replace: true })
+    navigate(orgHomeFor(r.user.organizer?.kyc_status), { replace: true })
   }
 
   const sendOtp = async (purpose: 'login' | 'reset', next: Mode) => {
@@ -56,7 +94,7 @@ export default function OrgLogin() {
       const r = await api<{ demo_otp?: string; resend_in: number }>('/auth/otp/send', { body: { channel: 'phone', target: phone, purpose } })
       setOtp('')
       setMode(next)
-      setLeft(r.resend_in || 30)
+      setLeft(r.resend_in || 60)
       setSentBanner(`Successfully sent an OTP to ${phone}`)
       if (r.demo_otp) toast(`Demo OTP: ${r.demo_otp}`, 'info')
     } catch (e) {
@@ -108,7 +146,7 @@ export default function OrgLogin() {
   }
 
   if (!loading && user?.organizer) {
-    return <Navigate to={user.organizer.kyc_status === 'not_submitted' ? '/organizer/kyc' : '/organizer'} replace />
+    return <Navigate to={orgHomeFor(user.organizer.kyc_status)} replace />
   }
 
   const phoneField = (
@@ -153,8 +191,7 @@ export default function OrgLogin() {
       <div>
         <span className="mb-2 block text-sm text-gray-700">One-time password</span>
         <OtpInput value={otp} onChange={setOtp} />
-        <div className="mt-2 flex justify-between text-xs">
-          <span className="text-gray-400">Sent to +91 {phone}</span>
+        <div className="mt-2 flex justify-end text-xs">
           {left > 0 ? <span className="text-gray-400">Resend in {left}s</span> : <button className="font-medium text-accent hover:underline" onClick={onResend}>Resend OTP</button>}
         </div>
       </div>
@@ -164,20 +201,16 @@ export default function OrgLogin() {
 
   return (
     <div className="min-h-screen bg-white lg:grid lg:grid-cols-2">
-      <div className="flex flex-col justify-center gap-10 px-6 py-10 md:px-16 lg:bg-white">
-        <Link to="/" className="mb-2"><Logo size="lg" /></Link>
-        <div className="grid gap-8 md:grid-cols-3 lg:grid-cols-1">
-          {BENEFITS.map((b) => (
-            <div key={b.title} className="flex gap-4">
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-tint text-brand">{b.icon}</span>
-              <div>
-                <h3 className="text-lg font-semibold text-brand">{b.title}</h3>
-                <p className="mt-1 max-w-sm text-[15px] leading-relaxed text-gray-800">{b.text}</p>
-              </div>
-            </div>
-          ))}
+      <div className="hidden flex-col justify-center px-6 py-10 md:px-16 lg:flex">
+        <Link to="/" className="mb-10" aria-label="ShowIsHere home"><Logo /></Link>
+        <h2 className="mb-8 text-xl font-semibold leading-snug text-gray-900">
+          Benefits of using <span className="text-accent">showishere</span><br />our new event management tool
+        </h2>
+        <div className="grid gap-8">
+          {BENEFITS.map((b) => <Benefit key={b.title} b={b} />)}
         </div>
       </div>
+      <BenefitSlider />
       <div className="flex items-center justify-center bg-[#f1f4f9] px-4 py-12">
         <div className="w-full max-w-sm">
           {sentBanner && (mode === 'otp' || mode === 'forgot-otp') && (

@@ -9,12 +9,12 @@ from rest_framework.response import Response
 
 from . import services
 from .models import (
-    CancellationRequest, Category, City, Discount, Event, EventReport, Interest, NewsletterSubscriber,
-    Organizer, OrganizerQuery, PartnerRequest, Section, SubCategory,
+    CancellationRequest, Category, City, Discount, Event, EventReport, FormQuestion, GuideQuestion, Interest,
+    NewsletterSubscriber, Organizer, OrganizerQuery, PartnerRequest, Section, SubCategory,
 )
 from .serializers import (
-    CategorySerializer, CitySerializer, EventCardSerializer, EventDetailSerializer,
-    OrganizerPublicSerializer, PublicDiscountSerializer, SubCategorySerializer,
+    CategorySerializer, CitySerializer, EventCardSerializer, EventDetailSerializer, FormQuestionSerializer,
+    GuideQuestionSerializer, OrganizerPublicSerializer, PublicDiscountSerializer, SubCategorySerializer,
 )
 
 
@@ -34,7 +34,7 @@ def _csv(request, key):
 def meta(request):
     return Response({
         "cities": CitySerializer(City.objects.all(), many=True).data,
-        "categories": CategorySerializer(Category.objects.prefetch_related("subcategories"), many=True).data,
+        "categories": CategorySerializer(Category.objects.prefetch_related("subcategories__types"), many=True).data,
         "sections": [{"value": v, "label": l} for v, l in Section.choices],
         "subcategories": SubCategorySerializer(SubCategory.objects.select_related("category"), many=True).data,
         "languages": sorted({
@@ -42,7 +42,24 @@ def meta(request):
             for l in ls.split(",") if l.strip()
         }),
         "cancellation_reasons": CancellationRequest.REASONS,
+        "event_languages": EVENT_LANGUAGES,
+        "artist_roles": ARTIST_ROLES,
+        "guide_questions": GuideQuestionSerializer(
+            GuideQuestion.objects.filter(is_active=True).prefetch_related("options"), many=True,
+        ).data,
+        "form_questions": FormQuestionSerializer(FormQuestion.objects.filter(is_active=True), many=True).data,
     })
+
+
+EVENT_LANGUAGES = [
+    "Bengali", "Hindi", "English", "Urdu", "Tamil", "Telugu", "Marathi", "Gujarati", "Bhojpuri", "Kannada", "Maithili",
+    "Malayalam", "Odia", "Punjabi", "Nepali", "Assamese", "Sanskrit", "Regional", "Multilingual",
+]
+ARTIST_ROLES = [
+    "Actor", "Artist", "Athlete", "Author", "Band", "Choreographer", "Coach", "Comedian", "Director", "DJ",
+    "Elocutionist", "Exhibitor", "Expert", "Filmmaker", "Guest", "Guide", "Instructor", "Mentor", "Musician",
+    "Performer", "Poet", "RJ", "Singer", "Speaker", "Trainer", "Writer",
+]
 
 
 @api_view(["GET"])
@@ -124,7 +141,7 @@ def event_detail(request, slug):
     is_owner = request.user.is_authenticated and hasattr(request.user, "organizer") and ev.organizer_id == request.user.organizer.id
     if ev.status not in (Event.Status.LIVE, Event.Status.COMPLETED) and not (is_owner or request.user.is_staff):
         return Response({"detail": "Event not found."}, status=404)
-    if request.query_params.get("track") != "0":
+    if request.query_params.get("track") != "0" and not is_owner and request.query_params.get("preview") != "1":
         Event.objects.filter(pk=ev.pk).update(views=F("views") + 1)
     ctx = {"request": request, "trending": services.trending_ids(ev.city)}
     return Response(EventDetailSerializer(ev, context=ctx).data)
@@ -162,17 +179,26 @@ def contact_organizer(request, slug):
     message = (request.data.get("message") or "").strip()
     if not (name and email and message):
         return Response({"detail": "Name, email and message are required."}, status=400)
-    OrganizerQuery.objects.create(
+    query = OrganizerQuery.objects.create(
         event=ev, user=request.user if request.user.is_authenticated else None,
         name=name, email=email, phone=request.data.get("phone", ""), message=message,
     )
+    from config import notify
+
+    # Goes to the event's contact email when given, else the organizer's registered email.
+    notify.contact_query(query)
     from orders.models import Notification
 
     Notification.objects.create(
         user=ev.organizer.user, title=f"New query for {ev.title}", body=message[:280],
         link=f"/organizer/events/{ev.id}",
     )
-    return Response({"ok": True, "detail": "Your query has been sent to the organizer."})
+    return Response({
+        "ok": True,
+        "title": "Your query has been submitted successfully!",
+        "detail": "Thank you for contacting the event organizer. Your query has been shared with the organizer. "
+                  "They may contact you using your provided details.",
+    })
 
 
 @api_view(["GET"])

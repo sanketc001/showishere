@@ -10,7 +10,8 @@ from django.utils.text import slugify
 
 from accounts.models import User
 from catalog.models import (
-    Artist, Category, City, Discount, Event, EventSlot, Interest, Organizer, SubCategory, TicketType,
+    Artist, Category, City, Discount, Event, EventSlot, EventType, FormQuestion, GuideOption, GuideQuestion, Interest,
+    Organizer, SubCategory, TicketType,
 )
 from orders.models import CheckinStaff, Gate, Order, Ticket, Transaction
 
@@ -78,6 +79,16 @@ class Command(BaseCommand):
             for j, (section, sub) in enumerate(subs):
                 sc, _ = SubCategory.objects.get_or_create(category=cat, section=section, name=sub, defaults={"sort_order": j})
                 out[(section, sub)] = sc
+                for k, t in enumerate(D.EVENT_TYPES.get(sub, [])):
+                    EventType.objects.get_or_create(subcategory=sc, name=t, defaults={"sort_order": k})
+        if not GuideQuestion.objects.exists():
+            for i, (text, options) in enumerate(D.GUIDE_QUESTIONS):
+                q = GuideQuestion.objects.create(text=text, sort_order=i)
+                for j, (label, desc) in enumerate(options):
+                    GuideOption.objects.create(question=q, label=label, description=desc, sort_order=j)
+        if not FormQuestion.objects.exists():
+            for i, (label, kind, options) in enumerate(D.FORM_QUESTIONS):
+                FormQuestion.objects.create(label=label, field_type=kind, options=options, sort_order=i)
         return out
 
     def _organizers(self):
@@ -94,7 +105,11 @@ class Command(BaseCommand):
                 org.about = o["about"]
                 org.logo_url = o["logo"]
                 org.is_featured = o["featured"]
-                org.kyc_status = Organizer.KYC.APPROVED
+                org.approve_kyc(timezone.now() - dt.timedelta(days=30))
+                org.kyc_step = 3
+                org.address = "16 Feet Road, Boardghar, North 24 Parganas, West Bengal 700110"
+                org.bank_name = "HDFC Bank"
+                org.bank_account_type = Organizer.AccountType.CURRENT
                 org.pan_number = "BXXXP2455A"
                 org.gst_number = "19SADAS551SDA"
                 org.state = "West Bengal"
@@ -160,6 +175,26 @@ class Command(BaseCommand):
         mins = (dt.datetime.combine(today, end) - dt.datetime.combine(today, start)).seconds // 60
         ev.duration_minutes = mins
         ev.save()
+        if len(s["days"]) > 1:
+            ev.repeat_mode = Event.Repeat.DAILY
+            ev.save(update_fields=["repeat_mode"])
+        guide = {}
+        for q in GuideQuestion.objects.prefetch_related("options"):
+            opts = list(q.options.all())
+            pick = opts[0]
+            if "ID" in q.text:
+                pick = opts[0] if s.get("age", 0) >= 18 else opts[1]
+            elif "kids" in q.text:
+                pick = opts[0] if s.get("age", 0) < 16 else opts[1]
+            elif "indoor" in q.text:
+                pick = opts[1] if s.get("setting") == "outdoor" else opts[0]
+            elif "pet" in q.text:
+                pick = opts[1]
+            elif "parking" in q.text:
+                pick = opts[2]
+            guide[str(q.id)] = pick.id
+        ev.guide_answers = guide
+        ev.save(update_fields=["guide_answers"])
         for off in s["days"]:
             EventSlot.objects.create(event=ev, date=today + dt.timedelta(days=off), start_time=start, end_time=end)
         if s.get("extra_slot"):
@@ -172,8 +207,8 @@ class Command(BaseCommand):
             if s.get("eb") and price:
                 tt.eb_price = Decimal(price) * Decimal("0.9")
                 tt.eb_quantity = 30
-                tt.eb_start = today - dt.timedelta(days=10)
-                tt.eb_end = today + dt.timedelta(days=3)
+                tt.eb_start = timezone.now() - dt.timedelta(days=10)
+                tt.eb_end = timezone.now() + dt.timedelta(days=3)
                 tt.save()
             types.append(tt)
         if types and not ev.is_free and ev.status in ("live", "completed"):

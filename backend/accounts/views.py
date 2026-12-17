@@ -58,7 +58,7 @@ def deliver_otp(channel, target, otp):
         try:
             send_mail(
                 "Your ShowIsHere verification code",
-                f"Your one-time password is {otp.code}. It is valid for 10 minutes.",
+                f"Your one-time password is {otp.code}. It is valid for 1 minute.",
                 settings.DEFAULT_FROM_EMAIL,
                 [target],
                 fail_silently=True,
@@ -88,9 +88,12 @@ def send_otp(request):
             exists = exists.exclude(pk=request.user.pk)
         if exists.exists():
             return Response({"detail": "This contact is already linked to another account."}, status=400)
+    locked = OTP.locked_for(target, purpose)
+    if locked:
+        return Response({"detail": f"Too many wrong attempts. Try again in {-(-locked // 60)} min.", "locked_for": locked}, status=429)
     otp = OTP.issue(target, purpose)
     deliver_otp(channel, target, otp)
-    data = {"sent": True, "target": target, "resend_in": 30}
+    data = {"sent": True, "target": target, "resend_in": OTP.RESEND_AFTER, "valid_for": int(OTP.VALID_FOR.total_seconds())}
     if settings.OTP_DEMO_MODE:
         data["demo_otp"] = otp.code
     return Response(data)
@@ -101,8 +104,11 @@ def verify_otp(request):
     channel = request.data.get("channel", "phone")
     target = normalize(channel, request.data.get("target"))
     code = request.data.get("code", "")
-    if not target or not OTP.verify(target, code, "login"):
+    if not target:
         return Response({"detail": "Invalid or expired OTP."}, status=400)
+    ok, err = OTP.validate_code(target, code, "login")
+    if not ok:
+        return Response({"detail": err}, status=400)
     user, created = User.objects.get_or_create_for_target(channel, target)
     if created:
         user.signup_channel = channel
@@ -140,11 +146,13 @@ def password_reset(request):
     if not user:
         return Response({"detail": "No account found for this number."}, status=404)
     if request.data.get("check_only"):
-        if not OTP.verify(phone, code, "reset", consume=False):
-            return Response({"detail": "Invalid or expired OTP."}, status=400)
+        ok, err = OTP.validate_code(phone, code, "reset", consume=False)
+        if not ok:
+            return Response({"detail": err}, status=400)
         return Response({"ok": True})
-    if not OTP.verify(phone, code, "reset"):
-        return Response({"detail": "Invalid or expired OTP."}, status=400)
+    ok, err = OTP.validate_code(phone, code, "reset")
+    if not ok:
+        return Response({"detail": err}, status=400)
     try:
         validate_password(password, user)
     except ValidationError as e:
@@ -225,8 +233,9 @@ def verify_contact(request):
     target = normalize(channel, request.data.get("target"))
     if channel not in ("email", "phone") or not target:
         return Response({"detail": "Invalid contact."}, status=400)
-    if not OTP.verify(target, request.data.get("code", ""), "verify"):
-        return Response({"detail": "Invalid or expired OTP."}, status=400)
+    ok, err = OTP.validate_code(target, request.data.get("code", ""), "verify")
+    if not ok:
+        return Response({"detail": err}, status=400)
     user = request.user
     if channel == "email":
         user.email, user.email_verified = target, True

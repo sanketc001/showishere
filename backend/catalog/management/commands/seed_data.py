@@ -267,3 +267,68 @@ EXTRA_EVENTS = [
         "palette": "amber", "about": "",
     },
 ]
+
+
+# Third level: sub-category name -> event types (admin assigns more in the admin panel)
+EVENT_TYPES = {
+    "Music Shows": ["Live Band", "Solo Performance", "Folk", "Classical"],
+    "Concerts": ["Rock", "Pop", "Fusion", "Classical", "Folk"],
+    "Jamming": ["Open Jam", "Acoustic Session"],
+    "Performance": ["Dance", "Recitation", "Poetry"],
+    "Comedy Shows": ["Stand-up", "Open Mic", "Improv"],
+    "Storytelling": ["Folk Tales", "Spoken Word"],
+    "Theater": ["Play", "Musical", "Street Theatre"],
+    "Play": ["Drama", "Comedy", "Tragedy"],
+    "Solo acting": ["Monologue"],
+    "Monodrama": ["Monodrama"],
+    "Theater festival": ["Festival"],
+    "Conferences": ["Business", "Technology", "Education"],
+    "Seminar": ["Talk", "Panel Discussion"],
+    "Meetups": ["Community", "Networking"],
+    "Devotionals": ["Kirtan", "Bhajan"],
+    "Yoga": ["Hatha", "Vinyasa"],
+    "Meditation": ["Guided", "Silent"],
+    "Workshop": ["Art & Craft", "Marketing", "Photography", "Music"],
+    "Exhibitions": ["Art", "Photography", "Trade"],
+    "Film Screenings": ["Feature Film", "Documentary", "Short Films"],
+    "Marathon": ["Full", "Half", "10K"],
+    "Cycling": ["Road", "Mountain"],
+}
+
+# Event guide: (question, [(option, description), ...]); asked for every event.
+GUIDE_QUESTIONS = [
+    ("Is your event pet-friendly?", [
+        ("Yes", "Pets are welcome at the venue. Please keep them leashed and under your care at all times."),
+        ("No", "Pets are not allowed at the venue."),
+    ]),
+    ("Is ID required for entry?", [
+        ("Yes", "A valid government photo ID is mandatory for entry."),
+        ("No", "No ID is required for entry."),
+        ("Only for 18+ sections", "A valid photo ID is required to enter age-restricted areas."),
+    ]),
+    ("Is venue indoor or outdoor?", [
+        ("Indoor", "This is an indoor event."),
+        ("Outdoor", "This is an outdoor event – please dress for the weather."),
+        ("Both", "The event has both indoor and outdoor areas."),
+    ]),
+    ("Are kids allowed?", [
+        ("Yes", "Kids are welcome when accompanied by an adult."),
+        ("No", "Kids are not allowed at this event."),
+    ]),
+    ("Is parking available at the venue?", [
+        ("Yes", "Parking facilities will be available at the event venue for attendees."),
+        ("No", "Parking facilities will not be available at the event venue for attendees."),
+        ("Paid", "Paid parking will be available at or near the event venue, subject to availability and applicable charges."),
+        ("Free", "Free parking will be available for attendees, subject to availability."),
+        ("Limited", "Parking facilities will be limited and will be available on a first-come, first-served basis."),
+    ]),
+]
+
+# Attendee form templates: (label, type, options)
+FORM_QUESTIONS = [
+    ("What is your name?", "text", []),
+    ("Can you attend?", "checkbox", ["Yes", "No"]),
+    ("How many of you are attending?", "dropdown", ["1", "2", "3", "4+"]),
+    ("What will you be bringing?", "text", []),
+    ("Date of birth", "calendar", []),
+]

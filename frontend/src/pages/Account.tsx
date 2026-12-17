@@ -208,14 +208,14 @@ function OrderCard({ order }: { order: Order }) {
   )
 }
 
-function Orders() {
+export function Orders() {
   const { data, isLoading } = useQuery({ queryKey: ['orders'], queryFn: () => api<Order[]>('/orders') })
   if (isLoading) return <PageLoader />
   if (!data?.length) return <EmptyBox title="No bookings yet" text="When you book an event, your M-Tickets will appear here." action={<Link to="/events" className="btn-primary mt-2">Explore events</Link>} />
   return <div className="space-y-6">{data.map((o) => <OrderCard key={o.booking_id} order={o} />)}</div>
 }
 
-function Wishlist() {
+export function Wishlist() {
   const { data, isLoading } = useQuery({ queryKey: ['wishlist'], queryFn: () => api<Ev[]>('/wishlist') })
   if (isLoading) return <PageLoader />
   if (!data?.length) return <EmptyBox title="Your wishlist is empty" text="Tap ♡ on any event to save it here." action={<Link to="/events" className="btn-primary mt-2">Find events</Link>} />

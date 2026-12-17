@@ -6,28 +6,38 @@ import { ErrorState, Modal, PageLoader, Pagination, Spinner } from '../../../com
 import { api, download, qs } from '../../../lib/api'
 import { dateLong, time12 } from '../../../lib/format'
 import { useToast } from '../../../lib/toast'
-import { Menu, TicketPill, useEventId, useOrgEvent } from '../shared'
+import { FrozenNotice, Menu, TicketPill, useEventId, useOrgEvent, type EventMode } from '../shared'
 import type { AttendeeRow, PageMeta } from '../types'
 
 type Resp = {
-  total: number; online: AttendeeRow[]; online_meta: PageMeta; offline: AttendeeRow[]; offline_count: number
-  ticket_types: { id: number; name: string; available: number }[]
+  mode: EventMode; total: number; online: AttendeeRow[]; online_meta: PageMeta; form_labels: string[]
+  offline: AttendeeRow[]; offline_count: number
+  slots: { id: number; label: string }[]
+  ticket_types: { id: number; name: string; available: number; slot: number | null }[]
+}
+
+const answerText = (r: AttendeeRow, label: string) => {
+  const a = r.form_answers?.find((x) => x.label === label)?.answer
+  return Array.isArray(a) ? a.join(', ') : a || '—'
 }
 
 const fmtDT = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 
-function OfflinePanel({ open, onClose, types, eventId }: { open: boolean; onClose: () => void; types: Resp['ticket_types']; eventId: number }) {
+function OfflinePanel({ open, onClose, types, slots, eventId }: { open: boolean; onClose: () => void; types: Resp['ticket_types']; slots: Resp['slots']; eventId: number }) {
+  const single = slots.length === 1
+  const [slot, setSlot] = useState<number | ''>(single ? slots[0].id : '')
   const [tt, setTt] = useState<number | ''>('')
   const [qty, setQty] = useState(1)
+  const slotTypes = types.filter((t) => t.slot === null || t.slot === slot)
   const qc = useQueryClient()
   const toast = useToast()
   const add = useMutation({
-    mutationFn: () => api<{ detail: string }>(`/org/events/${eventId}/attendees/offline`, { body: { ticket_type: tt, qty } }),
+    mutationFn: () => api<{ detail: string }>(`/org/events/${eventId}/attendees/offline`, { body: { ticket_type: tt, qty, slot: slot || null } }),
     onSuccess: (r) => { toast(r.detail); qc.invalidateQueries({ queryKey: ['org', 'attendees', eventId] }); onClose(); setQty(1) },
     onError: (e: Error) => toast(e.message, 'error'),
   })
   if (!open) return null
-  const sel = types.find((t) => t.id === tt)
+  const sel = slotTypes.find((t) => t.id === tt)
   return (
     <div className="animate-fade fixed inset-0 z-50 flex justify-end bg-black/30" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="animate-slide-up h-full w-full max-w-sm overflow-y-auto bg-white p-6 shadow-lift">
@@ -36,10 +46,16 @@ function OfflinePanel({ open, onClose, types, eventId }: { open: boolean; onClos
           <button aria-label="Close" onClick={onClose} className="rounded-full p-1.5 text-gray-500 hover:bg-gray-100"><XLg /></button>
         </div>
         <p className="mt-2 text-xs text-gray-500">Offline tickets are issued at ₹0 in your sales records (sold at the box office or as complimentary passes).</p>
-        <label className="mt-6 block"><span className="label">Select Ticket Type</span>
-          <select className="input" value={tt} onChange={(e) => setTt(e.target.value ? Number(e.target.value) : '')}>
+        <label className="mt-6 block"><span className="label">Select Event Date</span>
+          <select className="input disabled:bg-gray-50 disabled:text-gray-500" value={slot} disabled={single} onChange={(e) => { setSlot(e.target.value ? Number(e.target.value) : ''); setTt('') }}>
+            {!single && <option value="">Choose Event Date</option>}
+            {slots.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+        </label>
+        <label className="mt-4 block"><span className="label">Select Ticket Type</span>
+          <select className="input" value={tt} disabled={!slot} onChange={(e) => { setTt(e.target.value ? Number(e.target.value) : ''); setQty(1) }}>
             <option value="">Choose ticket type</option>
-            {types.map((t) => <option key={t.id} value={t.id} disabled={!t.available}>{t.name} ({t.available} left)</option>)}
+            {slotTypes.map((t) => <option key={t.id} value={t.id} disabled={!t.available}>{t.name} ({t.available} left)</option>)}
           </select>
         </label>
         <div className="mt-4">
@@ -52,7 +68,8 @@ function OfflinePanel({ open, onClose, types, eventId }: { open: boolean; onClos
             </span>
           </div>
         </div>
-        <button className="btn-accent mt-6 w-full" disabled={!tt || add.isPending} onClick={() => add.mutate()}>{add.isPending ? <Spinner className="h-4 w-4" /> : 'Add Ticket'}</button>
+        <p className="mt-3 text-[11px] text-gray-400">Offline tickets use the existing ticket quantity – they never add to it.</p>
+        <button className="btn-accent mt-6 w-full" disabled={!tt || !slot || qty > (sel?.available ?? 0) || add.isPending} onClick={() => add.mutate()}>{add.isPending ? <Spinner className="h-4 w-4" /> : 'Add Ticket'}</button>
       </div>
     </div>
   )
@@ -81,10 +98,11 @@ export default function Attendees() {
   const refresh = () => qc.invalidateQueries({ queryKey: key })
 
   const del = async (r: AttendeeRow) => {
-    if (!confirm(`Cancel ticket ${r.code}? The attendee will no longer be able to check in.`)) return
-    try { await api(`/org/tickets/${r.code}`, { method: 'DELETE' }); toast('Ticket cancelled'); refresh() } catch (e) { toast((e as Error).message, 'error') }
+    if (!confirm(`Delete offline ticket ${r.code}? It can no longer be used for check-in.`)) return
+    try { await api(`/org/tickets/${r.code}`, { method: 'DELETE' }); toast('Offline ticket deleted'); refresh() } catch (e) { toast((e as Error).message, 'error') }
   }
-  const dl = (r: AttendeeRow) => download(`/orders/${r.booking_id}/ticket.pdf`, `ticket-${r.booking_id}.pdf`).catch((e) => toast(e.message, 'error'))
+  const dl = (r: AttendeeRow) => download(`/org/tickets/${r.code}/pdf`, `e-ticket-${r.code}.pdf`).catch((e) => toast(e.message, 'error'))
+  const dlAll = () => download(`/org/events/${id}/offline-tickets.pdf`, `offline-e-tickets-${ev?.slug || id}.pdf`).catch((e) => toast(e.message, 'error'))
   const resendSelected = async () => {
     const codes = selected.length ? selected : []
     if (!codes.length) return toast('Select attendees to resend tickets to.', 'info')
@@ -115,9 +133,13 @@ export default function Attendees() {
   const rows = data.online
   const allChecked = rows.length > 0 && rows.every((r) => selected.includes(r.code))
   const slot = ev?.slots[0]
+  const mode = data.mode
+  const live = mode === 'live'
+  const labels = data.form_labels || []
 
   return (
     <div>
+      <FrozenNotice mode={mode} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-3 text-2xl font-semibold text-gray-800">Attendees <span className="rounded-full bg-tint px-3 py-0.5 text-sm font-medium text-accent">{data.total}</span></h1>
         <div className="flex flex-wrap items-center gap-2">
@@ -125,13 +147,13 @@ export default function Attendees() {
             <input className="w-52 text-xs outline-none" placeholder="Search by name, email or ticket ID" value={q} onChange={(e) => { setQ(e.target.value); setPage(1) }} />
             <Search size={12} className="text-gray-400" />
           </label>
-          <button className="btn-outline py-2 text-xs" onClick={() => download(`/org/events/${id}/attendees/export`, `attendees-${ev?.slug || id}.xlsx`).catch((e) => toast(e.message, 'error'))}><Download /> Download List</button>
-          <button className="btn-accent py-2 text-xs" onClick={() => setOffline(true)}><PlusLg /> Add offline ticket</button>
+          <button className="btn-outline py-2 text-xs" disabled={mode === 'pending'} onClick={() => download(`/org/events/${id}/attendees/export`, `attendees-${ev?.slug || id}.xlsx`).catch((e) => toast(e.message, 'error'))}><Download /> Download List</button>
+          <button className="btn-accent py-2 text-xs disabled:bg-gray-300" disabled={!live} onClick={() => setOffline(true)}><PlusLg /> Add offline ticket</button>
         </div>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <button className="btn-accent py-2 text-sm" disabled={busy} onClick={resendSelected}>{busy ? <Spinner className="h-4 w-4" /> : <><Envelope /> Resend Ticket{selected.length ? ` (${selected.length})` : ''}</>}</button>
+        <button className="btn-accent py-2 text-sm disabled:bg-gray-300" disabled={busy || !live} onClick={resendSelected}>{busy ? <Spinner className="h-4 w-4" /> : <><Envelope /> Resend Ticket{selected.length ? ` (${selected.length})` : ''}</>}</button>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <select className="rounded-md border border-gray-200 bg-white px-3 py-1.5" value={type} onChange={(e) => { setType(e.target.value); setPage(1) }} aria-label="Ticket type filter">
             <option value="">Ticket Type</option>
@@ -146,11 +168,11 @@ export default function Attendees() {
       <p className="mt-4 text-sm font-medium text-gray-700">Online Tickets <span className="ml-1 rounded-full bg-tint px-2 py-0.5 text-xs text-accent">{data.online_meta.total}</span></p>
 
       <div className="mt-2 overflow-x-auto rounded-lg border border-gray-200 bg-white">
-        <table className={clsx('w-full min-w-[860px] text-left text-xs', isFetching && 'opacity-60')}>
+        <table className={clsx('w-full min-w-[860px] text-left text-xs', isFetching && 'opacity-60')} style={{ minWidth: 860 + labels.length * 140 }}>
           <thead className="border-b border-gray-200 text-[11px] text-gray-600">
             <tr>
               <th className="w-10 px-4 py-3"><input type="checkbox" aria-label="Select all" checked={allChecked} onChange={() => setSelected(allChecked ? [] : rows.map((r) => r.code))} /></th>
-              {['Ticket ID', 'Name', 'Email', 'Ticket Name', 'Registration Time', 'Actions'].map((h) => <th key={h} className="px-3 py-3 font-medium">{h}</th>)}
+              {['Ticket ID', 'Name', 'Email', 'Ticket Name', 'Registration Time', ...labels, 'Actions'].map((h) => <th key={h} className="px-3 py-3 font-medium">{h}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -162,11 +184,11 @@ export default function Attendees() {
                 <td className="px-3 py-3 text-gray-600">{r.attendee_email || '—'}</td>
                 <td className="px-3 py-3"><TicketPill name={r.ticket_type} /></td>
                 <td className="px-3 py-3 text-gray-500">{fmtDT(r.registered_at)}</td>
+                {labels.map((l) => <td key={l} className="max-w-48 truncate px-3 py-3 text-gray-600" title={answerText(r, l)}>{answerText(r, l)}</td>)}
                 <td className="px-3 py-3">
                   <div className="flex items-center gap-1">
-                    <button aria-label="Download ticket" title="Download ticket" className="rounded p-1.5 text-gray-600 hover:bg-gray-100" onClick={() => dl(r)}><Download /></button>
-                    {r.status !== 'cancelled' && <button aria-label="Delete ticket" title="Delete ticket" className="rounded p-1.5 text-gray-600 hover:bg-red-50 hover:text-red-500" onClick={() => del(r)}><Trash /></button>}
-                    {r.status !== 'cancelled' && (
+                    <button aria-label="Download ticket" title="Download ticket" disabled={!live} className="rounded p-1.5 text-gray-600 hover:bg-gray-100 disabled:opacity-40" onClick={() => dl(r)}><Download /></button>
+                    {live && r.status !== 'cancelled' && (
                       <Menu items={[
                         { label: 'Send Message', icon: <Envelope />, onClick: () => setMsg({ row: r, text: '' }) },
                         { label: 'Transfer Ticket', icon: <ArrowLeftRight />, onClick: () => setTransfer({ row: r, name: '', email: '' }) },
@@ -176,7 +198,7 @@ export default function Attendees() {
                 </td>
               </tr>
             ))}
-            {!rows.length && <tr><td colSpan={7} className="py-12 text-center text-sm text-muted">No online attendees{q ? ' match your search' : ' yet'}.</td></tr>}
+            {!rows.length && <tr><td colSpan={7 + labels.length} className="py-12 text-center text-sm text-muted">No online attendees{q ? ' match your search' : ' yet'}.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -185,31 +207,35 @@ export default function Attendees() {
         <Pagination page={data.online_meta.page} pages={data.online_meta.pages} onChange={setPage} />
       </div>
 
-      {data.offline_count > 0 && (
+      {(data.offline_count > 0 || live) && (
         <div className="mt-8">
-          <p className="text-sm font-medium text-gray-700">Offline Tickets <span className="ml-1 rounded-full bg-tint px-2 py-0.5 text-xs text-accent">{data.offline_count}</span></p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm font-medium text-gray-700">Offline Tickets <span className="ml-1 rounded-full bg-tint px-2 py-0.5 text-xs text-accent">{data.offline_count}</span></p>
+            <button className="btn-outline py-1.5 text-xs" disabled={!live || !data.offline_count} onClick={dlAll}><Download /> Download All E-Tickets</button>
+          </div>
           <div className="mt-2 overflow-x-auto rounded-lg border border-gray-200 bg-white">
             <table className="w-full min-w-[560px] text-left text-xs">
               <thead className="border-b border-gray-200 text-[11px] text-gray-600"><tr>{['Ticket ID', 'Ticket Type', 'Added On', 'Actions'].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
               <tbody>
                 {data.offline.map((r) => (
-                  <tr key={r.code} className={clsx('border-b border-gray-100', r.status === 'cancelled' && 'text-gray-400 line-through')}>
+                  <tr key={r.code} className="border-b border-gray-100">
                     <td className="px-4 py-3 font-medium">{r.code}</td>
                     <td className="px-4 py-3"><TicketPill name={r.ticket_type} /></td>
                     <td className="px-4 py-3 text-gray-500">{fmtDT(r.registered_at)}</td>
                     <td className="px-4 py-3">
-                      <button aria-label="Download ticket" className="rounded p-1.5 text-gray-600 hover:bg-gray-100" onClick={() => dl(r)}><Download /></button>
-                      {r.status !== 'cancelled' && <button aria-label="Delete ticket" className="rounded p-1.5 text-gray-600 hover:bg-red-50 hover:text-red-500" onClick={() => del(r)}><Trash /></button>}
+                      <button aria-label="Download e-ticket" title="Download e-ticket" disabled={!live} className="rounded p-1.5 text-gray-600 hover:bg-gray-100 disabled:opacity-40" onClick={() => dl(r)}><Download /></button>
+                      {live && <button aria-label="Delete offline ticket" title="Delete offline ticket" className="rounded p-1.5 text-gray-600 hover:bg-red-50 hover:text-red-500" onClick={() => del(r)}><Trash /></button>}
                     </td>
                   </tr>
                 ))}
+                {!data.offline.length && <tr><td colSpan={4} className="py-8 text-center text-sm text-muted">No offline tickets yet.</td></tr>}
               </tbody>
             </table>
           </div>
         </div>
       )}
 
-      <OfflinePanel open={offline} onClose={() => setOffline(false)} types={data.ticket_types} eventId={id} />
+      {offline && <OfflinePanel open={offline} onClose={() => setOffline(false)} types={data.ticket_types} slots={data.slots} eventId={id} />}
 
       <Modal open={!!msg} onClose={() => setMsg(null)} title="Send Message" className="max-w-md">
         {msg && (

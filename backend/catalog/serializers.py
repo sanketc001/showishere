@@ -4,8 +4,18 @@ from config.utils import compact_number, file_url
 
 from . import services
 from .models import (
-    Artist, Category, City, Discount, Event, EventSlot, Organizer, SubCategory, TicketType,
+    Artist, Category, City, Discount, Event, EventSlot, EventType, FormQuestion, GuideQuestion, Organizer, SubCategory,
+    TicketType,
 )
+
+# Fixed first lines of every event's Terms & Conditions; the organizer's event-guide
+# answers are appended after these.
+FIXED_TERMS = [
+    "By accepting, holding or using a ticket, you acknowledge that you have read, understood, and agreed to these terms and conditions.",
+    "The organizer reserves the right of admission.",
+    "The organizer may alter the event schedule without prior notice.",
+    "Tickets once booked cannot be exchanged, cancelled or refunded.",
+]
 
 
 class CitySerializer(serializers.ModelSerializer):
@@ -14,12 +24,36 @@ class CitySerializer(serializers.ModelSerializer):
         fields = ["id", "name", "slug", "state", "is_popular"]
 
 
+class EventTypeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EventType
+        fields = ["id", "name"]
+
+
 class SubCategorySerializer(serializers.ModelSerializer):
     category = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    types = EventTypeSerializer(many=True, read_only=True)
 
     class Meta:
         model = SubCategory
-        fields = ["id", "name", "slug", "section", "category"]
+        fields = ["id", "name", "slug", "section", "category", "types"]
+
+
+class GuideQuestionSerializer(serializers.ModelSerializer):
+    options = serializers.SerializerMethodField()
+
+    class Meta:
+        model = GuideQuestion
+        fields = ["id", "text", "category", "subcategory", "event_type", "options"]
+
+    def get_options(self, obj):
+        return [{"id": o.id, "label": o.label, "description": o.description} for o in obj.options.all()]
+
+
+class FormQuestionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FormQuestion
+        fields = ["id", "label", "field_type", "options", "category", "subcategory", "event_type"]
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -61,7 +95,7 @@ class OrganizerPublicSerializer(serializers.ModelSerializer):
 class SlotSerializer(serializers.ModelSerializer):
     class Meta:
         model = EventSlot
-        fields = ["id", "date", "start_time", "end_time"]
+        fields = ["id", "date", "start_time", "end_date", "end_time", "duration_minutes"]
 
 
 class TicketTypePublicSerializer(serializers.ModelSerializer):
@@ -71,13 +105,17 @@ class TicketTypePublicSerializer(serializers.ModelSerializer):
     available = serializers.SerializerMethodField()
     sold_out = serializers.SerializerMethodField()
     fast_filling = serializers.SerializerMethodField()
+    on_sale = serializers.SerializerMethodField()
 
     class Meta:
         model = TicketType
         fields = [
             "id", "name", "seats_label", "description", "price", "regular_price", "early_bird", "available",
-            "sold_out", "fast_filling", "max_per_order",
+            "sold_out", "fast_filling", "max_per_order", "slot", "on_sale", "sale_start", "sale_end",
         ]
+
+    def get_on_sale(self, obj):
+        return obj.on_sale()
 
     def _avail(self, obj):
         if not hasattr(obj, "_avail_cache"):
@@ -155,14 +193,32 @@ class EventDetailSerializer(EventCardSerializer):
     map_url = serializers.SerializerMethodField()
     languages = serializers.SerializerMethodField()
     tags = serializers.SerializerMethodField()
+    duration_minutes = serializers.SerializerMethodField()
+    guide = serializers.SerializerMethodField()
+    terms_list = serializers.SerializerMethodField()
+    hashtags = serializers.SerializerMethodField()
 
     class Meta(EventCardSerializer.Meta):
         fields = EventCardSerializer.Meta.fields + [
             "description", "terms", "hashtags", "languages", "tags", "duration_minutes", "min_age", "pet_friendly",
             "id_required", "dress_code", "kids_allowed", "address", "pincode", "latitude", "longitude", "map_url",
             "organizer", "artists", "slots", "ticket_types", "interest_count", "interest_label", "is_interested",
-            "seat_map", "contact_name", "contact_email", "contact_phone", "status", "schedule_type",
+            "seat_map", "contact_name", "contact_email", "contact_phone", "status", "schedule_type", "repeat_mode",
+            "event_format", "seat_mode", "guide", "terms_list", "attendee_form",
         ]
+
+    def get_duration_minutes(self, obj):
+        s = obj.first_slot
+        return (s.duration_minutes if s else None) or obj.duration_minutes
+
+    def get_guide(self, obj):
+        return [{"question": q.text, "answer": o.label, "description": o.description} for q, o in obj.guide_items()]
+
+    def get_terms_list(self, obj):
+        return FIXED_TERMS + [o.description for _, o in obj.guide_items()]
+
+    def get_hashtags(self, obj):
+        return list(obj.hashtags or [])[:3]
 
     def get_slots(self, obj):
         from django.utils import timezone
@@ -173,6 +229,9 @@ class EventDetailSerializer(EventCardSerializer):
 
     def get_ticket_types(self, obj):
         return TicketTypePublicSerializer(obj.ticket_types.filter(is_paused=False), many=True).data
+
+    def get_seat_map(self, obj):
+        return file_url(self.context.get("request"), obj.seat_map)
 
     def get_interest_count(self, obj):
         return obj.interest_count()
@@ -185,10 +244,9 @@ class EventDetailSerializer(EventCardSerializer):
         user = self.context.get("request").user if self.context.get("request") else None
         return bool(user and user.is_authenticated and obj.interests.filter(user=user).exists())
 
-    def get_seat_map(self, obj):
-        return file_url(self.context.get("request"), obj.seat_map)
-
     def get_map_url(self, obj):
+        if obj.map_link:
+            return obj.map_link
         if obj.latitude and obj.longitude:
             return f"https://www.google.com/maps/search/?api=1&query={obj.latitude},{obj.longitude}"
         q = ", ".join(filter(None, [obj.venue_name, obj.address, obj.city.name if obj.city else ""]))

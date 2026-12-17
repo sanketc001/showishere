@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
-import { ChevronDown, CloudArrowUp, Paperclip, XCircleFill, XLg } from 'react-bootstrap-icons'
+import { CheckCircleFill, ChevronDown, CloudArrowUp, ExclamationCircleFill, Paperclip, XCircleFill, XLg } from 'react-bootstrap-icons'
 import { Modal, Spinner } from '../../../components/ui'
 import { api } from '../../../lib/api'
 import { useMeta } from '../../../lib/city'
@@ -8,7 +8,8 @@ import { useToast } from '../../../lib/toast'
 import { orgKeys } from '../shared'
 import type { OrgEvent } from '../types'
 
-type CancelInfo = { request: { reason: string; status: string; created_at: string } | null; reasons: string[] }
+type CancelRequest = { request_id: string; reason: string; description: string; status: 'pending' | 'approved' | 'rejected'; admin_note: string; created_at: string }
+type CancelInfo = { request: CancelRequest | null; reasons: string[]; can_request: boolean }
 
 export default function CancelEvent({ ev }: { ev: OrgEvent }) {
   const { data: meta } = useMeta()
@@ -45,24 +46,52 @@ export default function CancelEvent({ ev }: { ev: OrgEvent }) {
     setFile(f)
   }
   const req = info?.request
-  const cancelled = ev.status === 'cancelled'
+  const canRequest = (info?.can_request ?? ev.status === 'live') && req?.status !== 'pending'
+  const rid = req && <>Request ID: <b>{req.request_id}</b>.</>
   return (
     <div className="max-w-3xl">
-      <div className="flex flex-col gap-4 rounded-lg border border-red-200 bg-red-50/70 p-5 sm:flex-row sm:items-center">
-        <XCircleFill size={32} className="shrink-0 text-red-500" />
-        <div className="flex-1">
-          <h3 className="text-[15px] font-semibold text-gray-900">Event Cancel</h3>
-          <p className="mt-1 text-sm text-gray-600">If you need to cancel this event, please tell us the reason.<br className="hidden sm:block" /> This will help us process your request and keep your attendees informed.</p>
-        </div>
-        <button className="btn-brand" disabled={cancelled || req?.status === 'pending'} onClick={() => setOpen(true)}>Cancel Event</button>
-      </div>
-      {req && (
-        <div className="mt-4 rounded-lg border border-gray-200 bg-white p-4 text-sm">
-          <p className="font-medium">Cancellation request: <span className={req.status === 'pending' ? 'text-amber-600' : req.status === 'approved' ? 'text-red-600' : 'text-gray-600'}>{req.status === 'pending' ? 'Under review' : req.status}</span></p>
-          <p className="mt-1 text-xs text-gray-500">Reason: {req.reason} · Submitted {new Date(req.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+      {!req && (
+        <div className="flex flex-col gap-4 rounded-lg border border-red-200 bg-red-50/70 p-5 sm:flex-row sm:items-center">
+          <XCircleFill size={32} className="shrink-0 text-red-500" />
+          <div className="flex-1">
+            <h3 className="text-[15px] font-semibold text-gray-900">Event Cancel</h3>
+            <p className="mt-1 text-sm text-gray-600">If you need to cancel this event, please tell us the reason.<br className="hidden sm:block" /> This will help us process your request and keep your attendees informed.</p>
+          </div>
+          <button className="btn-brand" disabled={!canRequest} onClick={() => setOpen(true)}>Cancel Event</button>
         </div>
       )}
-      {cancelled && !req && <p className="mt-4 text-sm text-gray-500">This event has been cancelled.</p>}
+      {req?.status === 'pending' && (
+        <div className="flex flex-col gap-4 rounded-lg border border-amber-300 bg-amber-50 p-5 sm:flex-row sm:items-center">
+          <ExclamationCircleFill size={30} className="shrink-0 text-amber-500" />
+          <div className="flex-1">
+            <h3 className="text-[15px] font-semibold text-gray-900">Event Cancel</h3>
+            <p className="mt-1 text-sm text-amber-800">Your cancellation request is under review.</p>
+            <p className="text-sm text-amber-800">{rid}</p>
+          </div>
+          <button className="btn cursor-not-allowed bg-gray-200 text-gray-500" disabled>Request Pending</button>
+        </div>
+      )}
+      {req?.status === 'rejected' && (
+        <div className="flex flex-col gap-4 rounded-lg border border-red-300 bg-red-100/70 p-5 sm:flex-row sm:items-center">
+          <XCircleFill size={30} className="shrink-0 text-red-500" />
+          <div className="flex-1">
+            <h3 className="text-[15px] font-semibold text-gray-900">Event Cancel</h3>
+            <p className="mt-1 text-sm text-red-700">Your cancellation request is rejected.{req.admin_note ? ` Reason: ${req.admin_note}` : ''}</p>
+            <p className="text-sm text-red-700">{rid}</p>
+          </div>
+          <button className="btn-brand" disabled={!canRequest} onClick={() => setOpen(true)}>Cancel Event</button>
+        </div>
+      )}
+      {req?.status === 'approved' && (
+        <div className="flex flex-col gap-4 rounded-lg border border-green-300 bg-green-50 p-5 sm:flex-row sm:items-center">
+          <CheckCircleFill size={30} className="shrink-0 text-green-500" />
+          <div className="flex-1">
+            <h3 className="text-[15px] font-semibold text-gray-900">Event Cancel</h3>
+            <p className="mt-1 text-sm text-green-800">Your cancellation request is approved. We will inform attendees and generate refund process.</p>
+            <p className="text-sm text-green-800">{rid}</p>
+          </div>
+        </div>
+      )}
 
       <Modal open={open} onClose={() => setOpen(false)} title="Cancel Event" className="max-w-lg">
         <div className="space-y-5 p-5">

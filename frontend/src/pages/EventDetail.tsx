@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight, Calendar4, ChevronLeft, ChevronRight, Clock, CursorFill, Facebook, FlagFill, GeoAlt, Heart, HeartFill,
   Instagram, Linkedin, LightningChargeFill, People, ReceiptCutoff, Share, Telephone, Translate, Twitter, HandThumbsUp,
-  Grid3x3Gap, Send, ArrowRepeat,
+  Grid3x3Gap, Send, ArrowRepeat, CheckCircleFill, Broadcast, Eye,
 } from 'react-bootstrap-icons'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import EventCard from '../components/EventCard'
@@ -36,14 +36,26 @@ function ContactModal({ ev, open, onClose }: { ev: Detail; open: boolean; onClos
   const { user } = useAuth()
   const toast = useToast()
   const [form, setForm] = useState({ name: '', email: '', phone: '', message: '' })
+  const [done, setDone] = useState<{ title: string; detail: string } | null>(null)
   useEffect(() => {
-    if (open) setForm({ name: user?.full_name || '', email: user?.email || '', phone: user?.phone || '', message: '' })
+    if (open) { setForm({ name: user?.full_name || '', email: user?.email || '', phone: user?.phone || '', message: '' }); setDone(null) }
   }, [open, user])
   const m = useMutation({
-    mutationFn: () => api<{ detail: string }>(`/events/${ev.slug}/contact`, { body: form }),
-    onSuccess: (r) => { toast(r.detail); onClose() },
+    mutationFn: () => api<{ title?: string; detail: string }>(`/events/${ev.slug}/contact`, { body: form }),
+    onSuccess: (r) => setDone({ title: r.title || 'Your query has been submitted successfully!', detail: r.detail }),
     onError: (e: Error) => toast(e.message, 'error'),
   })
+  if (done) {
+    return (
+      <Modal open={open} onClose={onClose} className="max-w-md">
+        <div className="p-7">
+          <p className="flex items-center gap-2 font-semibold text-gray-900"><CheckCircleFill className="shrink-0 text-green-600" size={18} /> {done.title}</p>
+          <p className="mt-3 text-sm leading-relaxed text-gray-600">{done.detail}</p>
+          <div className="mt-5 text-right"><button onClick={onClose} className="rounded bg-[#1557b0] px-5 py-1.5 text-sm text-white">Close</button></div>
+        </div>
+      </Modal>
+    )
+  }
   return (
     <Modal open={open} onClose={onClose} className="max-w-md">
       <form className="space-y-4 p-7" onSubmit={(e) => { e.preventDefault(); m.mutate() }}>
@@ -153,6 +165,12 @@ export default function EventDetail() {
 
   const first = ev.slots[0]
   const last = ev.slots[ev.slots.length - 1]
+  // A single event may span several days (end_date); recurring events show first – last show date.
+  const endDate = ev.schedule_type === 'single' ? (first?.end_date || first?.date) : last?.date
+  const dateText = dateRangeYear(first?.date, endDate)
+  const hashtags = ev.hashtags.slice(0, 3)
+  const formatLabel = ev.event_format === 'virtual' ? 'Virtual Event' : 'Live Event'
+  const terms = ev.terms_list?.length ? ev.terms_list : (ev.terms || '').split('\n').map((t) => t.replace(/^\d+\.\s*/, '')).filter(Boolean)
   const status = ev.badges.status
   const soldOut = ev.ticket_types.length > 0 && ev.ticket_types.every((t) => t.sold_out)
   const bookable = ev.status === 'live' && ev.ticket_types.length > 0 && !soldOut
@@ -187,6 +205,11 @@ export default function EventDetail() {
       </div>
 
       <div className="mx-auto max-w-[1000px] px-3 pb-28 md:px-6 md:pb-10">
+        {ev.status !== 'live' && ev.status !== 'completed' && ev.status !== 'cancelled' && (
+          <p className="mt-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+            <Eye className="shrink-0" /> Preview – this is how your event will look once it is approved and published.
+          </p>
+        )}
         <h1 className="hidden pb-5 pt-6 text-[26px] font-semibold leading-tight md:block">{ev.title}</h1>
         <div className="flex flex-col gap-8 md:flex-row">
           {/* main column */}
@@ -200,7 +223,7 @@ export default function EventDetail() {
                 <button aria-label="Share" onClick={() => share(ev.title, `/event/${ev.slug}`)} className="text-gray-700"><Share size={13} /></button>
               </div>
             </div>
-            {ev.hashtags.length > 0 && <p className="mt-2 hidden gap-3 text-[11.5px] text-gray-600 md:flex">{ev.hashtags.slice(0, 3).map((h) => <span key={h}>#{h}</span>)}</p>}
+            {hashtags.length > 0 && <p className="mt-2 hidden gap-3 text-[11.5px] text-gray-600 md:flex">{hashtags.map((h) => <span key={h}>#{h}</span>)}</p>}
 
             {/* mobile interest */}
             <div className="mt-4 flex items-center justify-between gap-3 px-2 md:hidden">
@@ -216,8 +239,9 @@ export default function EventDetail() {
 
             {/* mobile info list */}
             <div className="mt-4 px-2 md:hidden">
-              <InfoRow icon={<Calendar4 />}>{dateRangeYear(first?.date, last?.date)}{first && `, ${time12(first.start_time, true)}`}</InfoRow>
+              <InfoRow icon={<Calendar4 />}>{dateText}{first && `, ${time12(first.start_time, true)}`}</InfoRow>
               <InfoRow icon={<ArrowRepeat />}>{duration(ev.duration_minutes)}</InfoRow>
+              <InfoRow icon={<Broadcast />}>{formatLabel}</InfoRow>
               {ev.languages.length > 0 && <InfoRow icon={<Translate />}>{ev.languages.join(', ')}</InfoRow>}
               <InfoRow icon={<GeoAlt />}>
                 <a href={ev.map_url} target="_blank" rel="noreferrer" className="flex items-center gap-2">{ev.venue_name}, {ev.city} <CursorFill className="text-[#2a3fd0]" /></a>
@@ -267,10 +291,10 @@ export default function EventDetail() {
               Terms &amp; Conditions <ChevronRight size={13} />
             </button>
 
-            {ev.hashtags.length > 0 && (
+            {hashtags.length > 0 && (
               <section className="mt-6 px-2 md:hidden">
                 <h2 className="text-[16px] font-medium">Tags</h2>
-                <div className="mt-2 flex flex-wrap gap-5 text-[13px] text-gray-600">{ev.hashtags.map((h) => <span key={h}># {h}</span>)}</div>
+                <div className="mt-2 flex flex-wrap gap-5 text-[13px] text-gray-600">{hashtags.map((h) => <span key={h}># {h}</span>)}</div>
               </section>
             )}
           </div>
@@ -280,10 +304,11 @@ export default function EventDetail() {
             <div className="space-y-4 md:sticky md:top-[68px]">
               <div className="hidden rounded-xl border border-gray-100 bg-white px-6 py-3 shadow-card md:block">
                 <InfoRow icon={<Calendar4 size={16} />}>
-                  {dateRangeYear(first?.date, last?.date)}
+                  {dateText}
                   {first && <span className="block">{time12(first.start_time)}</span>}
                 </InfoRow>
                 <InfoRow icon={<Clock size={15} />}>{duration(ev.duration_minutes)} <span className="text-[10px] text-gray-400">Approx.</span></InfoRow>
+                <InfoRow icon={<Broadcast size={15} />}>{formatLabel}</InfoRow>
                 {ev.languages.length > 0 && <InfoRow icon={<Translate size={15} />}>{ev.languages.join(', ')}</InfoRow>}
                 <InfoRow icon={<GeoAlt size={16} />}>
                   <p className="font-semibold">{ev.venue_name}</p>
@@ -299,9 +324,11 @@ export default function EventDetail() {
                   <button onClick={book} disabled={!bookable} className="mt-4 flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#2a3fd0] text-[13px] font-medium text-white hover:bg-[#1f2fa8] disabled:bg-gray-300">
                     <ReceiptCutoff /> {soldOut ? 'Sold Out' : ev.status !== 'live' ? 'Bookings closed' : ev.is_free ? 'Register' : 'Book Tickets'}
                   </button>
-                  <button onClick={() => setModal('seat')} className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-md border border-[#2a3fd0]/50 text-[12.5px] text-[#2a3fd0] hover:bg-tint">
-                    <Grid3x3Gap /> View Seat Map
-                  </button>
+                  {ev.seat_map && (
+                    <button onClick={() => setModal('seat')} className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-md border border-[#2a3fd0]/50 text-[12.5px] text-[#2a3fd0] hover:bg-tint">
+                      <Grid3x3Gap /> View Seat Map
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -362,21 +389,13 @@ export default function EventDetail() {
       </div>
 
       <Modal open={modal === 'terms'} onClose={() => setModal(null)} title="Terms & Conditions" className="max-w-xl">
-        <div className="whitespace-pre-line p-6 text-[13px] leading-relaxed text-gray-700">{ev.terms || 'Standard ShowIsHere booking terms apply. Tickets once booked cannot be exchanged, cancelled or refunded.'}</div>
+        <ol className="list-decimal space-y-1.5 p-6 pl-10 text-[13px] leading-relaxed text-gray-700">
+          {terms.map((t, i) => <li key={i}>{t}</li>)}
+        </ol>
       </Modal>
       <Modal open={modal === 'seat'} onClose={() => setModal(null)} title="Seat Map" className="max-w-2xl">
         <div className="p-5">
-          {ev.seat_map ? <img src={ev.seat_map} alt="Seat map" className="w-full rounded-lg" /> : (
-            <div className="space-y-2">
-              <p className="mb-3 text-sm text-muted">Seats are allotted by ticket category:</p>
-              {ev.ticket_types.map((t) => (
-                <div key={t.id} className="flex items-center justify-between rounded-md border border-line px-4 py-2.5 text-sm">
-                  <span className="font-medium">{t.name}{t.seats_label && <span className="ml-2 text-xs text-muted">Rows {t.seats_label}</span>}</span>
-                  <span className={t.sold_out ? 'text-gray-400' : ''}>{t.sold_out ? 'Sold out' : inr(t.price)}</span>
-                </div>
-              ))}
-            </div>
-          )}
+          {ev.seat_map && <img src={ev.seat_map} alt="Seat map" className="w-full rounded-lg" />}
         </div>
       </Modal>
       <ContactModal ev={ev} open={modal === 'contact'} onClose={() => setModal(null)} />
