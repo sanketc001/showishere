@@ -36,6 +36,35 @@ type Form = Pick<OrgProfile,
   'name' | 'is_individual' | 'pan_number' | 'gst_number' | 'gst_declaration' | 'state' | 'address' | 'contact_name' |
   'contact_email' | 'contact_phone' | 'bank_account_name' | 'bank_account_type' | 'bank_name' | 'bank_account_number' | 'bank_ifsc'>
 
+type Issues = Partial<Record<keyof Form | 'confirm_account', string>>
+
+// Ordered as the fields appear on the page, so the first key is the one to scroll to.
+function step1Issues(f: Form, confirmAcc: string, verified: boolean): Issues {
+  const e: Issues = {}
+  if (!f.name.trim()) e.name = 'Enter the organization or individual name.'
+  if (!PAN_RE.test(f.pan_number)) e.pan_number = f.pan_number ? 'Enter a valid 10-character PAN.' : 'Enter the PAN card number.'
+  if (f.gst_number && !GST_RE.test(f.gst_number)) e.gst_number = 'Enter a valid 15-character GSTIN.'
+  if (!f.gst_number && !f.gst_declaration) e.gst_declaration = 'Enter a GST number or accept the GST declaration.'
+  if (!f.state) e.state = 'Select a state.'
+  if (!f.address.trim()) e.address = 'Enter the registered office address.'
+  if (!f.contact_name.trim()) e.contact_name = 'Enter the contact person name.'
+  if (!verified) e.contact_email = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.contact_email) ? 'Click Verify to confirm this email.' : 'Enter a valid email, then verify it.'
+  if (!/^\d{10}$/.test(f.contact_phone)) e.contact_phone = 'Enter a 10-digit mobile number.'
+  if (!f.bank_account_name.trim()) e.bank_account_name = 'Enter the account holder name.'
+  if (!f.bank_account_type) e.bank_account_type = 'Select the account type.'
+  if (!f.bank_name.trim()) e.bank_name = 'Enter the bank name.'
+  if (f.bank_account_number.length < 6) e.bank_account_number = 'Enter the account number.'
+  if (!confirmAcc || confirmAcc !== f.bank_account_number) e.confirm_account = confirmAcc ? 'Account numbers do not match.' : 'Re-enter the account number.'
+  if (!IFSC_RE.test(f.bank_ifsc)) e.bank_ifsc = f.bank_ifsc ? 'Enter a valid IFSC.' : 'Enter the IFSC.'
+  return e
+}
+
+function FieldError({ msg }: { msg?: string }) {
+  return msg ? <span className="mt-1 block text-xs text-red-500">{msg}</span> : null
+}
+
+const bad = (msg?: string) => (msg ? 'border-red-400 ring-1 ring-red-200' : '')
+
 const EMPTY: Form = {
   name: '', is_individual: false, pan_number: '', gst_number: '', gst_declaration: false, state: '', address: '',
   contact_name: '', contact_email: '', contact_phone: '', bank_account_name: '', bank_account_type: '', bank_name: '',
@@ -150,9 +179,9 @@ function Verified() {
   return <span className="flex items-center gap-1 text-[11px] font-medium text-green-600"><CheckCircleFill size={10} /> Verified</span>
 }
 
-function ProfileStep({ f, set, confirmAcc, setConfirmAcc, verified, phoneLocked, onVerify, onGst }: {
+function ProfileStep({ f, set, confirmAcc, setConfirmAcc, verified, phoneLocked, onVerify, onGst, errs }: {
   f: Form; set: <K extends keyof Form>(k: K, v: Form[K]) => void; confirmAcc: string; setConfirmAcc: (v: string) => void
-  verified: boolean; phoneLocked: boolean; onVerify: () => void; onGst: () => void
+  verified: boolean; phoneLocked: boolean; onVerify: () => void; onGst: () => void; errs: Issues
 }) {
   const panOk = PAN_RE.test(f.pan_number)
   const gstOk = !f.gst_number || GST_RE.test(f.gst_number)
@@ -163,8 +192,9 @@ function ProfileStep({ f, set, confirmAcc, setConfirmAcc, verified, phoneLocked,
         <p className="mt-1 text-[15px] text-muted">We need a few business details before your events can go live and payouts can be processed.</p>
       </div>
       <section className="space-y-5">
-        <label className="block"><span className="label">Organization / Individual name *</span>
-          <input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Bengal Wave Studios" />
+        <label className="block" data-field="name"><span className="label">Organization / Individual name *</span>
+          <input className={clsx('input', bad(errs.name))} value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Bengal Wave Studios" />
+          <FieldError msg={errs.name} />
         </label>
         <div>
           <span className="label">Are you an Individual PAN holder?</span>
@@ -175,18 +205,18 @@ function ProfileStep({ f, set, confirmAcc, setConfirmAcc, verified, phoneLocked,
           </div>
         </div>
         <div className="grid gap-5 md:grid-cols-2">
-          <label className="block"><span className="label">{f.is_individual ? 'Individual' : 'Organization'} PAN card number *</span>
-            <input className="input uppercase" maxLength={10} value={f.pan_number} onChange={(e) => set('pan_number', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="E.G. ABCDE1234F" />
-            {f.pan_number && !panOk && <span className="mt-1 block text-xs text-red-500">Enter a valid 10-character PAN.</span>}
+          <label className="block" data-field="pan_number"><span className="label">{f.is_individual ? 'Individual' : 'Organization'} PAN card number *</span>
+            <input className={clsx('input uppercase', bad(errs.pan_number))} maxLength={10} value={f.pan_number} onChange={(e) => set('pan_number', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="E.G. ABCDE1234F" />
+            {errs.pan_number ? <FieldError msg={errs.pan_number} /> : f.pan_number && !panOk && <FieldError msg="Enter a valid 10-character PAN." />}
             <span className="mt-1 block text-[11px] text-gray-400">PAN will be used to retrieve GSTIN (if available)</span>
           </label>
-          <label className="block"><span className="label">GST number</span>
-            <input className="input uppercase" maxLength={15} value={f.gst_number} onChange={(e) => set('gst_number', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="15-CHARACTER GSTIN" />
+          <label className="block" data-field="gst_number"><span className="label">GST number</span>
+            <input className={clsx('input uppercase', bad(errs.gst_number))} maxLength={15} value={f.gst_number} onChange={(e) => set('gst_number', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="15-CHARACTER GSTIN" />
             {!gstOk && <span className="mt-1 block text-xs text-red-500">Enter a valid 15-character GSTIN.</span>}
           </label>
         </div>
         {!f.gst_number && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-[13px] text-amber-800">
+          <div data-field="gst_declaration" className={clsx('rounded-lg border p-4 text-[13px] text-amber-800', errs.gst_declaration ? 'border-red-400 bg-red-50' : 'border-amber-200 bg-amber-50')}>
             <p className="mb-2 font-medium">GST Declaration</p>
             <label className="flex items-start gap-2">
               <input
@@ -197,37 +227,42 @@ function ProfileStep({ f, set, confirmAcc, setConfirmAcc, verified, phoneLocked,
               />
               <span>I have read and accept the <button type="button" className="underline" onClick={onGst}>GST Declaration</button> – my annual turnover is below the GST registration threshold and I am not required to register.</span>
             </label>
+            <FieldError msg={errs.gst_declaration} />
           </div>
         )}
         <div className="grid gap-5 md:grid-cols-2">
-          <label className="block"><span className="label">State *</span>
-            <select className="input" value={f.state} onChange={(e) => set('state', e.target.value)}>
+          <label className="block" data-field="state"><span className="label">State *</span>
+            <select className={clsx('input', bad(errs.state))} value={f.state} onChange={(e) => set('state', e.target.value)}>
               <option value="">Select state</option>
               {STATES.map((s) => <option key={s}>{s}</option>)}
             </select>
+            <FieldError msg={errs.state} />
           </label>
         </div>
-        <label className="block"><span className="label">Address * <span className="font-normal text-gray-400">(registered office)</span></span>
-          <textarea className="input min-h-20" value={f.address} onChange={(e) => set('address', e.target.value)} placeholder="Building, street, area, city, PIN" />
+        <label className="block" data-field="address"><span className="label">Address * <span className="font-normal text-gray-400">(registered office)</span></span>
+          <textarea className={clsx('input min-h-20', bad(errs.address))} value={f.address} onChange={(e) => set('address', e.target.value)} placeholder="Building, street, area, city, PIN" />
+          <FieldError msg={errs.address} />
         </label>
       </section>
 
       <section>
         <h2 className="mb-4 text-lg font-semibold text-gray-900">Contact Person Details</h2>
         <div className="grid gap-5 md:grid-cols-3">
-          <label className="block"><span className="label">Full Name *</span>
-            <input className="input" value={f.contact_name} onChange={(e) => set('contact_name', e.target.value)} placeholder="Enter full name" />
+          <label className="block" data-field="contact_name"><span className="label">Full Name *</span>
+            <input className={clsx('input', bad(errs.contact_name))} value={f.contact_name} onChange={(e) => set('contact_name', e.target.value)} placeholder="Enter full name" />
+            <FieldError msg={errs.contact_name} />
           </label>
-          <div>
+          <div data-field="contact_email">
             <span className="label flex items-center justify-between">Email address *
               {verified ? <Verified /> : /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.contact_email) && <button type="button" className="text-[11px] font-medium text-accent hover:underline" onClick={onVerify}>Verify</button>}
             </span>
-            <input className={clsx('input', verified && 'bg-gray-50 text-gray-600')} type="email" readOnly={verified} value={f.contact_email} onChange={(e) => set('contact_email', e.target.value)} placeholder="Enter email address" />
-            {!verified && <span className="mt-1 block text-[11px] text-gray-400">Verify the email to proceed.</span>}
+            <input className={clsx('input', verified && 'bg-gray-50 text-gray-600', bad(errs.contact_email))} type="email" readOnly={verified} value={f.contact_email} onChange={(e) => set('contact_email', e.target.value)} placeholder="Enter email address" />
+            {errs.contact_email ? <FieldError msg={errs.contact_email} /> : !verified && <span className="mt-1 block text-[11px] text-gray-400">Verify the email to proceed.</span>}
           </div>
-          <div>
+          <div data-field="contact_phone">
             <span className="label flex items-center justify-between">Mobile Number * {phoneLocked && <Verified />}</span>
-            <input className={clsx('input', phoneLocked && 'bg-gray-50 text-gray-600')} inputMode="numeric" readOnly={phoneLocked} value={f.contact_phone} onChange={(e) => set('contact_phone', e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="0000000000" />
+            <input className={clsx('input', phoneLocked && 'bg-gray-50 text-gray-600', bad(errs.contact_phone))} inputMode="numeric" readOnly={phoneLocked} value={f.contact_phone} onChange={(e) => set('contact_phone', e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="0000000000" />
+            <FieldError msg={errs.contact_phone} />
           </div>
         </div>
       </section>
@@ -235,21 +270,22 @@ function ProfileStep({ f, set, confirmAcc, setConfirmAcc, verified, phoneLocked,
       <section>
         <h2 className="mb-4 text-lg font-semibold text-gray-900">Bank details</h2>
         <div className="grid gap-5 md:grid-cols-3">
-          <label className="block"><span className="label">Account holder name *</span><input className="input" value={f.bank_account_name} onChange={(e) => set('bank_account_name', e.target.value)} /></label>
-          <label className="block"><span className="label">Type of account *</span>
-            <select className="input" value={f.bank_account_type} onChange={(e) => set('bank_account_type', e.target.value as Form['bank_account_type'])}>
+          <label className="block" data-field="bank_account_name"><span className="label">Account holder name *</span><input className={clsx('input', bad(errs.bank_account_name))} value={f.bank_account_name} onChange={(e) => set('bank_account_name', e.target.value)} /><FieldError msg={errs.bank_account_name} /></label>
+          <label className="block" data-field="bank_account_type"><span className="label">Type of account *</span>
+            <select className={clsx('input', bad(errs.bank_account_type))} value={f.bank_account_type} onChange={(e) => set('bank_account_type', e.target.value as Form['bank_account_type'])}>
               <option value="">Select</option><option value="savings">Savings</option><option value="current">Current</option>
             </select>
+            <FieldError msg={errs.bank_account_type} />
           </label>
-          <label className="block"><span className="label">Bank Name *</span><input className="input" value={f.bank_name} onChange={(e) => set('bank_name', e.target.value)} placeholder="Enter bank name" /></label>
-          <label className="block"><span className="label">Account number *</span><input className="input" inputMode="numeric" value={f.bank_account_number} onChange={(e) => set('bank_account_number', e.target.value.replace(/\D/g, '').slice(0, 20))} /></label>
-          <label className="block"><span className="label">Confirm Account number *</span>
-            <input className="input" inputMode="numeric" value={confirmAcc} onChange={(e) => setConfirmAcc(e.target.value.replace(/\D/g, '').slice(0, 20))} onPaste={(e) => e.preventDefault()} />
-            {confirmAcc && confirmAcc !== f.bank_account_number && <span className="mt-1 block text-xs text-red-500">Account numbers do not match.</span>}
+          <label className="block" data-field="bank_name"><span className="label">Bank Name *</span><input className={clsx('input', bad(errs.bank_name))} value={f.bank_name} onChange={(e) => set('bank_name', e.target.value)} placeholder="Enter bank name" /><FieldError msg={errs.bank_name} /></label>
+          <label className="block" data-field="bank_account_number"><span className="label">Account number *</span><input className={clsx('input', bad(errs.bank_account_number))} inputMode="numeric" value={f.bank_account_number} onChange={(e) => set('bank_account_number', e.target.value.replace(/\D/g, '').slice(0, 20))} /><FieldError msg={errs.bank_account_number} /></label>
+          <label className="block" data-field="confirm_account"><span className="label">Confirm Account number *</span>
+            <input className={clsx('input', bad(errs.confirm_account))} inputMode="numeric" value={confirmAcc} onChange={(e) => setConfirmAcc(e.target.value.replace(/\D/g, '').slice(0, 20))} onPaste={(e) => e.preventDefault()} />
+            {errs.confirm_account ? <FieldError msg={errs.confirm_account} /> : confirmAcc && confirmAcc !== f.bank_account_number && <FieldError msg="Account numbers do not match." />}
           </label>
-          <label className="block"><span className="label">IFSC *</span>
-            <input className="input uppercase" maxLength={11} value={f.bank_ifsc} onChange={(e) => set('bank_ifsc', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="e.g. SBIN0001234" />
-            {f.bank_ifsc.length === 11 && !IFSC_RE.test(f.bank_ifsc) && <span className="mt-1 block text-xs text-red-500">Enter a valid IFSC.</span>}
+          <label className="block" data-field="bank_ifsc"><span className="label">IFSC *</span>
+            <input className={clsx('input uppercase', bad(errs.bank_ifsc))} maxLength={11} value={f.bank_ifsc} onChange={(e) => set('bank_ifsc', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="e.g. SBIN0001234" />
+            {errs.bank_ifsc ? <FieldError msg={errs.bank_ifsc} /> : f.bank_ifsc.length === 11 && !IFSC_RE.test(f.bank_ifsc) && <FieldError msg="Enter a valid IFSC." />}
           </label>
         </div>
       </section>
@@ -564,6 +600,7 @@ export default function Kyc() {
   const [scrolled, setScrolled] = useState(false)
   const [busy, setBusy] = useState<'' | 'save' | 'next' | 'submit'>('')
   const [err, setErr] = useState('')
+  const [showErrs, setShowErrs] = useState(false)
   const [ip, setIp] = useState('')
   const inited = useRef(false)
   const main = useRef<HTMLElement>(null)
@@ -601,9 +638,8 @@ export default function Kyc() {
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }))
   const verified = profile.contact_email_verified
   const phoneLocked = !!(user?.phone && profile.phone_verified)
-  const step1Done = !!(f.name.trim() && PAN_RE.test(f.pan_number) && (!f.gst_number || GST_RE.test(f.gst_number)) && (f.gst_number || f.gst_declaration) &&
-    f.state && f.address.trim() && f.contact_name.trim() && verified && /^\d{10}$/.test(f.contact_phone) && f.bank_account_name.trim() &&
-    f.bank_account_type && f.bank_name.trim() && f.bank_account_number.length >= 6 && confirmAcc === f.bank_account_number && IFSC_RE.test(f.bank_ifsc))
+  const issues = step1Issues(f, confirmAcc, verified)
+  const step1Done = Object.keys(issues).length === 0
   const step2Done = !!(profile.pan_document && profile.cheque_document)
   const signed = !!profile.signature
 
@@ -619,6 +655,33 @@ export default function Kyc() {
       setProfile(p)
       if (next) setStep(2); else toast('Details saved')
     } catch (e) { setErr((e as Error).message) } finally { setBusy('') }
+  }
+  // Scroll the first flagged field into view and put the cursor in it.
+  const jumpTo = (key: string) => {
+    requestAnimationFrame(() => {
+      const el = main.current?.querySelector<HTMLElement>(`[data-field="${key}"]`)
+      if (!el) return
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      el.querySelector<HTMLElement>('input:not([type=radio]):not([type=checkbox]):not([readonly]), select, textarea')?.focus({ preventScroll: true })
+    })
+  }
+  const proceed1 = () => {
+    if (step1Done) { setShowErrs(false); saveDetails(true); return }
+    setShowErrs(true)
+    const n = Object.keys(issues).length
+    toast(n === 1 ? Object.values(issues)[0]! : `Please complete ${n} highlighted fields.`, 'error')
+    jumpTo(Object.keys(issues)[0])
+  }
+  const proceed2 = () => {
+    if (step2Done) { toStep3(); return }
+    const missing = !profile.pan_document ? 'pan_document' : 'cheque_document'
+    toast(missing === 'pan_document' ? 'Upload your PAN card to continue.' : 'Upload a cancelled cheque or passbook page to continue.', 'error')
+    jumpTo(missing)
+  }
+  const proceed3 = () => {
+    if (signed) { setReviewOpen(true); return }
+    toast('Scroll to the end of the agreement and create your signature first.', 'error')
+    main.current?.scrollTo({ top: main.current.scrollHeight, behavior: 'smooth' })
   }
   const toStep3 = async () => {
     setBusy('next'); setErr('')
@@ -651,7 +714,7 @@ export default function Kyc() {
   }
 
   const primary = (label: string, enabled: boolean, onClick: () => void, spinning = false) => (
-    <button className={clsx('btn min-w-32 flex-1 py-2.5 md:flex-none', enabled ? 'bg-accent text-white hover:bg-accent-dark' : 'bg-gray-200 text-white')} disabled={!enabled || !!busy} onClick={onClick}>
+    <button className={clsx('btn min-w-32 flex-1 py-2.5 md:flex-none', enabled ? 'bg-accent text-white hover:bg-accent-dark' : 'bg-accent/50 text-white hover:bg-accent/60')} disabled={!!busy} onClick={onClick}>
       {spinning ? <Spinner className="h-4 w-4" /> : label}
     </button>
   )
@@ -704,20 +767,20 @@ export default function Kyc() {
         {step === 1 && (
           <div className="mx-auto max-w-3xl px-4 pb-10 lg:pt-8">
             <div className="rounded-2xl bg-white p-6 shadow-sm md:p-10">
-              <ProfileStep f={f} set={set} confirmAcc={confirmAcc} setConfirmAcc={setConfirmAcc} verified={verified} phoneLocked={phoneLocked} onVerify={() => setVerifyOpen(true)} onGst={() => setGstOpen(true)} />
+              <ProfileStep f={f} set={set} confirmAcc={confirmAcc} setConfirmAcc={setConfirmAcc} verified={verified} phoneLocked={phoneLocked} onVerify={() => setVerifyOpen(true)} onGst={() => setGstOpen(true)} errs={showErrs ? issues : {}} />
             </div>
           </div>
         )}
         {step === 2 && (
           <div className="mx-auto max-w-6xl bg-white px-5 py-4 md:px-14">
-            <UploadBox
+            <div data-field="pan_document"><UploadBox
               title={<>Upload PAN card {profile.pan_number && `(${profile.pan_number})`}</>}
               field="pan_document" current={profile.pan_document} example={<PanExample />} exampleLabel="Example of PAN card" onUploaded={setProfile}
-            />
-            <UploadBox
+            /></div>
+            <div data-field="cheque_document"><UploadBox
               title="Upload Cancelled cheque / passbook front page"
               field="cheque_document" current={profile.cheque_document} example={<ChequeExample />} exampleLabel="Example of Cancelled cheque" onUploaded={setProfile}
-            />
+            /></div>
           </div>
         )}
         {step === 3 && (
@@ -737,15 +800,15 @@ export default function Kyc() {
       <footer className="z-20 flex shrink-0 justify-center gap-3 border-t border-gray-200 bg-white px-4 py-3">
         {step === 1 && (<>
           {secondary('Save details', () => saveDetails(false), busy === 'save')}
-          {primary('Proceed', step1Done, () => saveDetails(true), busy === 'next')}
+          {primary('Proceed', step1Done, proceed1, busy === 'next')}
         </>)}
         {step === 2 && (<>
           {secondary('Back', () => setStep(1))}
-          {primary('Proceed', step2Done, toStep3, busy === 'next')}
+          {primary('Proceed', step2Done, proceed2, busy === 'next')}
         </>)}
         {step === 3 && (<>
           {secondary('Back', () => setStep(2))}
-          {primary('Sign Agreement', signed, () => setReviewOpen(true))}
+          {primary('Sign Agreement', signed, proceed3)}
         </>)}
       </footer>
 
