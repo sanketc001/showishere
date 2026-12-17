@@ -155,7 +155,7 @@ export default function Profile() {
                   {p.name || 'Organization Name'}
                   <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${kyc.cls}`}>{p.kyc_status === 'approved' ? <PatchCheckFill /> : <ExclamationCircle />}{kyc.text}</span>
                 </h2>
-                <p className="text-xs text-gray-500">{p.email || 'No email'} • {p.phone || 'No mobile'}</p>
+                <p className="text-xs text-gray-500">{p.email || p.contact_email || 'No email'} • {p.phone || 'No mobile'}</p>
               </div>
               <button className="btn-accent px-5 py-1.5 text-xs" onClick={() => setEditing(true)}>Edit</button>
             </div>

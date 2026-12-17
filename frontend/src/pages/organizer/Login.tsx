@@ -200,7 +200,7 @@ export default function OrgLogin() {
   )
 
   return (
-    <div className="min-h-screen bg-white lg:grid lg:grid-cols-2">
+    <div className="flex min-h-screen flex-col bg-white lg:grid lg:grid-cols-2">
       <div className="hidden flex-col justify-center px-6 py-10 md:px-16 lg:flex">
         <Link to="/" className="mb-10" aria-label="ShowIsHere home"><Logo /></Link>
         <h2 className="mb-8 text-xl font-semibold leading-snug text-gray-900">
@@ -211,7 +211,7 @@ export default function OrgLogin() {
         </div>
       </div>
       <BenefitSlider />
-      <div className="flex items-center justify-center bg-[#f1f4f9] px-4 py-12">
+      <div className="flex flex-1 items-center justify-center bg-[#f1f4f9] px-4 py-12">
         <div className="w-full max-w-sm">
           {sentBanner && (mode === 'otp' || mode === 'forgot-otp') && (
             <div className="mb-4 flex items-center gap-2 rounded-md border border-green-300 bg-green-50 px-3 py-2 text-xs text-green-700">
