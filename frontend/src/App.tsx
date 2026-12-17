@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, type ComponentType } from 'react'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { PageLoader } from './components/ui'
 import SiteLayout from './components/layout/SiteLayout'
@@ -7,21 +7,48 @@ import CityModal from './components/CityModal'
 import BootScreen from './components/BootScreen'
 import Home from './pages/Home'
 
-const Listing = lazy(() => import('./pages/Listing'))
-const EventDetail = lazy(() => import('./pages/EventDetail'))
-const OrganizerPage = lazy(() => import('./pages/OrganizerPage'))
-const Account = lazy(() => import('./pages/Account'))
-const ResendTickets = lazy(() => import('./pages/ResendTickets'))
-const Coupons = lazy(() => import('./pages/Coupons'))
-const InfoPage = lazy(() => import('./pages/InfoPage'))
-const NotFound = lazy(() => import('./pages/NotFound'))
-const SelectTickets = lazy(() => import('./pages/booking/SelectTickets'))
-const Details = lazy(() => import('./pages/booking/Details'))
-const Payment = lazy(() => import('./pages/booking/Payment'))
-const Confirmation = lazy(() => import('./pages/booking/Confirmation'))
-const OrganizerApp = lazy(() => import('./pages/organizer/OrganizerApp'))
-const CheckinApp = lazy(() => import('./pages/checkin/CheckinApp'))
-const AdminShell = lazy(() => import('./pages/AdminShell'))
+const RELOADED = 'sih_chunk_reload'
+
+/**
+ * lazy() that survives a page chunk failing to load: retries twice (flaky network or CDN),
+ * then reloads once, which also picks up a newer deployment whose chunks have new names.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  return lazy(async () => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const mod = await load()
+        sessionStorage.removeItem(RELOADED)
+        return mod
+      } catch (err) {
+        if (attempt < 2) { await new Promise((r) => setTimeout(r, 1000 * (attempt + 1))); continue }
+        if (!sessionStorage.getItem(RELOADED)) {
+          sessionStorage.setItem(RELOADED, '1')
+          window.location.reload()
+          return new Promise<never>(() => {})
+        }
+        throw err
+      }
+    }
+  })
+}
+
+const Listing = lazyPage(() => import('./pages/Listing'))
+const EventDetail = lazyPage(() => import('./pages/EventDetail'))
+const OrganizerPage = lazyPage(() => import('./pages/OrganizerPage'))
+const Account = lazyPage(() => import('./pages/Account'))
+const ResendTickets = lazyPage(() => import('./pages/ResendTickets'))
+const Coupons = lazyPage(() => import('./pages/Coupons'))
+const InfoPage = lazyPage(() => import('./pages/InfoPage'))
+const NotFound = lazyPage(() => import('./pages/NotFound'))
+const SelectTickets = lazyPage(() => import('./pages/booking/SelectTickets'))
+const Details = lazyPage(() => import('./pages/booking/Details'))
+const Payment = lazyPage(() => import('./pages/booking/Payment'))
+const Confirmation = lazyPage(() => import('./pages/booking/Confirmation'))
+const OrganizerApp = lazyPage(() => import('./pages/organizer/OrganizerApp'))
+const CheckinApp = lazyPage(() => import('./pages/checkin/CheckinApp'))
+const AdminShell = lazyPage(() => import('./pages/AdminShell'))
 
 function ScrollTop() {
   const { pathname } = useLocation()

@@ -41,7 +41,8 @@ def url_contains(app, fragment):
 
 @then(parsers.parse('I should be on "{path}"'))
 def url_is(app, path):
-    expect(app.page).to_have_url(re.compile(re.escape(app.base_path + path) + r"/?(\?.*)?$"), timeout=30_000)
+    target = (app.base_path + path).rstrip("/")  # "/" on a sub-path site is ".../showishere" or ".../showishere/"
+    expect(app.page).to_have_url(re.compile(re.escape(target) + r"/?([?#].*)?$"), timeout=30_000)
 
 
 # ---- clicking and typing ---------------------------------------------------------------
