@@ -197,8 +197,9 @@ def form_logo_home(app):
     link = app.page.get_by_role("link", name="ShowIsHere home").filter(visible=True)
     expect(link).to_have_count(1)
     expect(link.locator("img, svg").first).to_be_visible()
-    href = link.get_attribute("href") or ""
-    assert href.endswith("/") and "organizer" not in href, f"logo links to {href!r}, not the home page"
+    href = (link.get_attribute("href") or "").rstrip("/")
+    home = app.base_path.rstrip("/")  # "" locally, "/showishere" on GitHub Pages
+    assert href == home, f"logo links to {href!r}, not the home page {home or '/'!r}"
 
 
 @then("the OTP entry should be shown")
