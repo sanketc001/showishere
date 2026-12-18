@@ -6,6 +6,7 @@ import {
   Trash, Upload, XLg,
 } from 'react-bootstrap-icons'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
+import DocPreview from '../../components/DocPreview'
 import { Logo, Modal, OtpInput, PageLoader, Spinner } from '../../components/ui'
 import { api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
@@ -43,7 +44,7 @@ function step1Issues(f: Form, confirmAcc: string, verified: boolean): Issues {
   const e: Issues = {}
   if (!f.name.trim()) e.name = 'Enter the organization or individual name.'
   if (!PAN_RE.test(f.pan_number)) e.pan_number = f.pan_number ? 'Enter a valid 10-character PAN.' : 'Enter the PAN card number.'
-  if (f.gst_number && !GST_RE.test(f.gst_number)) e.gst_number = 'Enter a valid 15-character GSTIN.'
+  if (f.gst_number && !GST_RE.test(f.gst_number)) e.gst_number = 'Enter a valid GSTIN, e.g. 12ABCDE1234F1Z5.'
   if (!f.gst_number && !f.gst_declaration) e.gst_declaration = 'Enter a GST number or accept the GST declaration.'
   if (!f.state) e.state = 'Select a state.'
   if (!f.address.trim()) e.address = 'Enter the registered office address.'
@@ -52,7 +53,7 @@ function step1Issues(f: Form, confirmAcc: string, verified: boolean): Issues {
   if (!/^\d{10}$/.test(f.contact_phone)) e.contact_phone = 'Enter a 10-digit mobile number.'
   if (!f.bank_account_name.trim()) e.bank_account_name = 'Enter the account holder name.'
   if (!f.bank_account_type) e.bank_account_type = 'Select the account type.'
-  if (!f.bank_name.trim()) e.bank_name = 'Enter the bank name.'
+  if (!f.bank_name.trim()) e.bank_name = 'Select the bank.'
   if (f.bank_account_number.length < 6) e.bank_account_number = 'Enter the account number.'
   if (!confirmAcc || confirmAcc !== f.bank_account_number) e.confirm_account = confirmAcc ? 'Account numbers do not match.' : 'Re-enter the account number.'
   if (!IFSC_RE.test(f.bank_ifsc)) e.bank_ifsc = f.bank_ifsc ? 'Enter a valid IFSC.' : 'Enter the IFSC.'
@@ -73,7 +74,18 @@ const EMPTY: Form = {
 
 const STEPS = ['Create profile', 'Upload document', 'Sign Agreement']
 const PAN_RE = /^[A-Z]{5}\d{4}[A-Z]$/
-const GST_RE = /^\d{2}[A-Z0-9]{13}$/
+/** GSTIN: 2-digit state code, the 10-character PAN, entity number, Z, check character – e.g. 12ABCDE1234F1Z5. */
+export const GST_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/
+
+/** Banks offered in the "Bank Name" drop-down (no "Other"). */
+export const BANKS = [
+  'State Bank of India', 'Punjab National Bank', 'Bank of Baroda', 'Canara Bank', 'Union Bank of India', 'Indian Bank',
+  'Bank of India', 'Central Bank of India', 'UCO Bank', 'Bank of Maharashtra', 'Indian Overseas Bank', 'Punjab & Sind Bank',
+  'HDFC Bank', 'ICICI Bank', 'Axis Bank', 'Kotak Mahindra Bank', 'IndusInd Bank', 'IDFC FIRST Bank', 'Yes Bank', 'Federal Bank',
+  'Bandhan Bank', 'RBL Bank', 'South Indian Bank', 'Karnataka Bank', 'City Union Bank', 'DCB Bank', 'CSB Bank', 'Dhanlaxmi Bank',
+  'Karur Vysya Bank', 'Tamilnad Mercantile Bank', 'Jammu & Kashmir Bank', 'Nainital Bank', 'IDBI Bank', 'HSBC Bank',
+  'Standard Chartered Bank', 'Deutsche Bank', 'DBS Bank', 'Citibank',
+]
 const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/
 
 /** Renders inline **bold** markup from the agreement API. */
@@ -208,12 +220,14 @@ function ProfileStep({ f, set, confirmAcc, setConfirmAcc, verified, phoneLocked,
           <label className="block" data-field="pan_number"><span className="label">{f.is_individual ? 'Individual' : 'Organization'} PAN card number *</span>
             <input className={clsx('input uppercase', bad(errs.pan_number))} maxLength={10} value={f.pan_number} onChange={(e) => set('pan_number', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="E.G. ABCDE1234F" />
             {errs.pan_number ? <FieldError msg={errs.pan_number} /> : f.pan_number && !panOk && <FieldError msg="Enter a valid 10-character PAN." />}
-            <span className="mt-1 block text-[11px] text-gray-400">PAN will be used to retrieve GSTIN (if available)</span>
           </label>
-          <label className="block" data-field="gst_number"><span className="label">GST number</span>
-            <input className={clsx('input uppercase', bad(errs.gst_number))} maxLength={15} value={f.gst_number} onChange={(e) => set('gst_number', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="15-CHARACTER GSTIN" />
-            {!gstOk && <span className="mt-1 block text-xs text-red-500">Enter a valid 15-character GSTIN.</span>}
-          </label>
+          {/* With the GST declaration accepted there is no GST number to enter. */}
+          {!f.gst_declaration && (
+            <label className="block" data-field="gst_number"><span className="label">GST number</span>
+              <input className={clsx('input uppercase', bad(errs.gst_number))} maxLength={15} value={f.gst_number} onChange={(e) => set('gst_number', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="E.G. 12ABCDE1234F1Z5" />
+              {!gstOk && <span className="mt-1 block text-xs text-red-500">Enter a valid GSTIN, e.g. 12ABCDE1234F1Z5.</span>}
+            </label>
+          )}
         </div>
         {!f.gst_number && (
           <div data-field="gst_declaration" className={clsx('rounded-lg border p-4 text-[13px] text-amber-800', errs.gst_declaration ? 'border-red-400 bg-red-50' : 'border-amber-200 bg-amber-50')}>
@@ -277,7 +291,14 @@ function ProfileStep({ f, set, confirmAcc, setConfirmAcc, verified, phoneLocked,
             </select>
             <FieldError msg={errs.bank_account_type} />
           </label>
-          <label className="block" data-field="bank_name"><span className="label">Bank Name *</span><input className={clsx('input', bad(errs.bank_name))} value={f.bank_name} onChange={(e) => set('bank_name', e.target.value)} placeholder="Enter bank name" /><FieldError msg={errs.bank_name} /></label>
+          <label className="block" data-field="bank_name"><span className="label">Bank Name *</span>
+            <select className={clsx('input', bad(errs.bank_name))} value={f.bank_name} onChange={(e) => set('bank_name', e.target.value)}>
+              <option value="">Select bank</option>
+              {BANKS.map((b) => <option key={b}>{b}</option>)}
+              {f.bank_name && !BANKS.includes(f.bank_name) && <option value={f.bank_name}>{f.bank_name}</option>}
+            </select>
+            <FieldError msg={errs.bank_name} />
+          </label>
           <label className="block" data-field="bank_account_number"><span className="label">Account number *</span><input className={clsx('input', bad(errs.bank_account_number))} inputMode="numeric" value={f.bank_account_number} onChange={(e) => set('bank_account_number', e.target.value.replace(/\D/g, '').slice(0, 20))} /><FieldError msg={errs.bank_account_number} /></label>
           <label className="block" data-field="confirm_account"><span className="label">Confirm Account number *</span>
             <input className={clsx('input', bad(errs.confirm_account))} inputMode="numeric" value={confirmAcc} onChange={(e) => setConfirmAcc(e.target.value.replace(/\D/g, '').slice(0, 20))} onPaste={(e) => e.preventDefault()} />
@@ -335,6 +356,7 @@ function UploadBox({ title, field, current, example, exampleLabel, onUploaded }:
 }) {
   const [up, setUp] = useState<Upload | null>(null)
   const [drag, setDrag] = useState(false)
+  const [viewing, setViewing] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const toast = useToast()
   const upload = async (file?: File | null) => {
@@ -386,7 +408,7 @@ function UploadBox({ title, field, current, example, exampleLabel, onUploaded }:
                 <p className="truncate text-sm text-gray-800">{fileName}</p>
                 {current && !up?.error && (up?.progress ?? 100) >= 100 && (
                   <span className="flex shrink-0 items-center gap-2">
-                    <a href={current} target="_blank" rel="noreferrer" className="text-xs text-accent hover:underline">View</a>
+                    <button type="button" onClick={() => setViewing(true)} className="text-xs text-accent hover:underline">View</button>
                     <button type="button" onClick={remove} className="text-gray-400 hover:text-red-500" aria-label="Remove file"><Trash size={13} /></button>
                   </span>
                 )}
@@ -404,6 +426,7 @@ function UploadBox({ title, field, current, example, exampleLabel, onUploaded }:
           </div>
         )}
       </div>
+      <DocPreview url={viewing ? current : null} title={typeof title === 'string' ? title : 'Uploaded document'} fileName={fileName} onClose={() => setViewing(false)} />
       <span className="hidden w-px bg-gray-200 lg:block" />
       <div className="rounded-xl bg-gradient-to-br from-[#eef4fd] to-[#f7f9fd] p-5">
         <p className="mb-3 text-sm font-semibold text-[#0b2a6b]">Please make sure that:</p>
@@ -816,7 +839,7 @@ export default function Kyc() {
       <GstDeclarationModal open={gstOpen} onClose={() => setGstOpen(false)} onAccept={() => { set('gst_declaration', true); setGstOpen(false) }} />
       <SignaturePad open={signOpen} name={f.contact_name} onClose={() => setSignOpen(false)} onSubmit={sign} />
 
-      <Modal open={reviewOpen} onClose={() => setReviewOpen(false)} className="max-w-4xl">
+      <Modal open={reviewOpen} onClose={() => setReviewOpen(false)} className="max-w-6xl">
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-white px-6 py-4">
           <h3 className="font-semibold">Signed agreement</h3>
           <button onClick={() => setReviewOpen(false)} aria-label="Close" className="text-gray-500"><XLg /></button>

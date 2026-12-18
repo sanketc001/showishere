@@ -63,11 +63,15 @@ def upload_banner(app) -> None:
     app.page.wait_for_timeout(300)
 
 
-def fill_details(app, title: str) -> None:
+def fill_details(app, title: str, cat: str = "Music", sub: str = "Concerts", etype: str | None = "Rock") -> None:
     app.page.get_by_placeholder("Enter event title").fill(title)
-    card(app).get_by_role("button", name="Music", exact=True).click()
-    labelled(card(app), "Event Sub-Category").select_option(label="Concerts")
-    labelled(card(app), "Event Type").select_option("Rock")
+    card(app).get_by_role("button", name=cat, exact=True).click()
+    labelled(card(app), "Event Sub-Category").select_option(label=sub)
+    types = labelled(card(app), "Event Type")
+    if etype and types.is_enabled() and types.locator("option", has_text=etype).count():
+        types.select_option(etype)
+    elif types.is_enabled() and types.locator("option").count() > 1:
+        types.select_option(index=1)
     pick_language(app, "English")
     card(app).get_by_placeholder("Describe your event…").fill("An end-to-end test event.")
     upload_banner(app)
@@ -98,12 +102,20 @@ def fill_venue(app) -> None:
     labelled(c, "City").select_option(label="Kolkata")
 
 
+def fill_sale_dates(d, days: int = 15) -> None:
+    """Every field of the ticket form is mandatory, including the sale start and end."""
+    now = dt.datetime.now().replace(second=0, microsecond=0)
+    labelled(d, "Sale start").fill(now.strftime("%Y-%m-%dT%H:%M"))
+    labelled(d, "Sale end").fill((now + dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M"))
+
+
 def add_ticket(app, name="Regular", price="500", qty="100") -> None:
     card(app).get_by_role("button", name="Add ticket type").first.click()
     d = dialog(app)
     labelled(d, "Ticket name").fill(name)
     labelled(d, "Price (₹)").fill(price)
     labelled(d, "Quantity").fill(qty)
+    fill_sale_dates(d)
     d.get_by_role("button", name="Add ticket").click()
     expect(app.page.get_by_role("dialog")).to_have_count(0, timeout=15_000)
     app.settle(800)
@@ -125,11 +137,11 @@ def answer_guide(app) -> None:
     app.page.wait_for_timeout(300)
 
 
-def build_until(app, target: str, title: str | None = None) -> None:
+def build_until(app, target: str, title: str | None = None, cat: str = "Music", sub: str = "Concerts") -> None:
     """Creates a new event through the wizard, completing every step before `target`."""
     title = title or f"E2E Event {random.randint(1000, 9999)}"
     start_wizard(app)
-    fill_details(app, title)
+    fill_details(app, title, cat, sub, "Rock" if cat == "Music" else None)
     if target == "Event Details":
         return
     go_next(app)
@@ -163,6 +175,44 @@ def wz_start(app):
 def wz_at_step(app, step):
     build_until(app, step)
     expect_step(app, step)
+
+
+@given(parsers.parse('I have a new "{cat}" event of sub-category "{sub}" in the wizard at the "{step}" step'))
+def wz_at_step_cat(app, cat, sub, step):
+    build_until(app, step, cat=cat, sub=sub)
+    expect_step(app, step)
+
+
+@then(parsers.parse('the event guide should ask "{question}"'))
+def wz_guide_asks(app, question):
+    expect(guide_rows(app).filter(has_text=question)).to_have_count(1, timeout=15_000)
+
+
+@then(parsers.parse('the event guide should not ask "{question}"'))
+def wz_guide_not_asks(app, question):
+    expect(guide_rows(app).first).to_be_visible(timeout=15_000)
+    expect(guide_rows(app).filter(has_text=question)).to_have_count(0)
+
+
+@then(parsers.parse('the attendee form should offer "{label}"'))
+def wz_form_offers(app, label):
+    expect(card(app).locator("label").filter(has_text=label).locator("input[type=checkbox]")).to_have_count(1, timeout=15_000)
+
+
+@then(parsers.parse('the attendee form should not offer "{label}"'))
+def wz_form_not_offers(app, label):
+    expect(card(app).get_by_text("Event form")).to_be_visible(timeout=15_000)
+    expect(card(app).locator("label").filter(has_text=label)).to_have_count(0)
+
+
+@when("I start another new event and go to the artist step")
+def wz_second_event(app):
+    # Through the real link, the way an organizer starts the next event.
+    app.go("/organizer/events")
+    app.page.get_by_role("button", name="CREATE NEW EVENT").first.click()
+    expect_step(app, "Event Details")
+    fill_details(app, f"E2E Second Event {random.randint(1000, 9999)}")
+    go_next(app)
 
 
 @then(parsers.parse('the wizard should be on the "{step}" step'))
@@ -207,6 +257,29 @@ def wz_wizard_back(app):
 def wz_tab_current(app, label):
     tab = app.page.locator("header nav[aria-label='Event steps'] button").filter(has_text=label)
     expect(tab).to_have_class(re.compile("text-accent"))
+
+
+def step_tabs(app) -> Locator:
+    return app.page.locator("nav[aria-label='Event steps']").filter(visible=True).first.locator("button")
+
+
+@then("every wizard step tab should be locked")
+def wz_tabs_locked(app):
+    tabs = step_tabs(app)
+    expect(tabs).to_have_count(len(STEP_NAMES))
+    for i in range(len(STEP_NAMES)):
+        expect(tabs.nth(i)).to_be_disabled()
+
+
+@then(parsers.parse('the wizard step tab "{label}" should be marked as done'))
+def wz_tab_done(app, label):
+    expect(step_tabs(app).filter(has_text=label).locator("svg")).to_have_count(1)
+
+
+@when(parsers.parse('I try to click the wizard step tab "{label}"'))
+def wz_try_tab(app, label):
+    step_tabs(app).filter(has_text=label).click(force=True)
+    app.settle(500)
 
 
 @then(parsers.parse('the wizard step tab "{label}" should not be reachable yet'))
@@ -443,6 +516,32 @@ def wz_single_date(app, days, start, end):
     fill_single_date(app, days, start, end)
 
 
+@when(parsers.parse("I set a single event from {a:d} to {b:d} days from now, {start} to {end}"))
+def wz_single_span(app, a, b, start, end):
+    c = card(app)
+    labelled(c, "Start date").fill(future(a))
+    labelled(c, "End date").fill(future(b))
+    labelled(c, "Start time").fill(start)
+    labelled(c, "End time").fill(end)
+
+
+def short_date(days: int) -> str:
+    d = dt.date.today() + dt.timedelta(days=days)
+    return f"{d.strftime('%a')}, {d.day} {d.strftime('%b')}"
+
+
+@then(parsers.parse("the shows should all be on the date {days:d} days from now"))
+def wz_shows_on(app, days):
+    text = card(app).get_by_test_id("shows-summary").inner_text()
+    shows = [x.strip() for x in text.split(":", 1)[1].split(",") if x.strip()]
+    # each show reads "Thu, 7 Jan 10:00 AM" – split on ", " also splits the weekday, so rebuild.
+    joined = text.split(":", 1)[1]
+    want = short_date(days)
+    count = int(text.split()[0])
+    assert joined.count(want) == count, f"expected all {count} shows on {want}: {text!r}"
+    assert shows
+
+
 @then(parsers.parse('the duration should read "{text}"'))
 def wz_duration(app, text):
     expect(card(app).get_by_text(re.compile(r"^Duration : ")).first).to_contain_text(text)
@@ -562,6 +661,26 @@ def wz_fill_ticket(app, name, price, qty):
     labelled(d, "Ticket name").fill(name)
     labelled(d, "Price (₹)").fill(price)
     labelled(d, "Quantity").fill(qty)
+    fill_sale_dates(d)
+
+
+@when(parsers.parse('I type only the ticket name "{name}" price {price} and quantity {qty}'))
+def wz_fill_ticket_no_dates(app, name, price, qty):
+    d = dialog(app)
+    labelled(d, "Ticket name").fill(name)
+    labelled(d, "Price (₹)").fill(price)
+    labelled(d, "Quantity").fill(qty)
+
+
+@when("I set the ticket sale start and end")
+def wz_ticket_dates(app):
+    fill_sale_dates(dialog(app))
+
+
+@then(parsers.parse('the ticket dialog field "{label}" should be marked as required'))
+def wz_ticket_required(app, label):
+    pat = re.compile(r"^\s*" + re.escape(label) + r"\s*\*\s*$")
+    expect(dialog(app).locator("span.label").filter(has_text=pat)).to_have_count(1)
 
 
 @when(parsers.parse("I add an early-bird price {price} for {qty} tickets running for {days:d} days"))
@@ -575,6 +694,19 @@ def wz_fill_eb(app, price, qty, days):
     now = dt.datetime.now().replace(second=0, microsecond=0)
     labelled(d, "EB start").fill(now.strftime("%Y-%m-%dT%H:%M"))
     labelled(d, "EB end").fill((now + dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M"))
+
+
+@when(parsers.parse("I add an early-bird price {price} for {qty} tickets that ended yesterday"))
+def wz_fill_eb_past(app, price, qty):
+    d = dialog(app)
+    cb = d.get_by_label("Offer an early-bird price")
+    if not cb.is_checked():
+        cb.check()
+    labelled(d, "EB price (₹)").fill(price)
+    labelled(d, "EB quantity").fill(qty)
+    now = dt.datetime.now().replace(second=0, microsecond=0)
+    labelled(d, "EB start").fill((now - dt.timedelta(days=5)).strftime("%Y-%m-%dT%H:%M"))
+    labelled(d, "EB end").fill((now - dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"))
 
 
 @when("I tick the option to use the same ticket for every date")
@@ -739,3 +871,8 @@ def wz_reopen(app):
     c.locator("h3").click()
     app.page.wait_for_url(re.compile(r".*/organizer/events/\d+.*"), timeout=30_000)
     app.settle(1000)
+
+
+@then(parsers.parse('the ticket dialog button "{label}" should be enabled'))
+def wz_dlg_btn_enabled(app, label):
+    expect(dialog(app).get_by_role("button", name=label, exact=True)).to_be_enabled()

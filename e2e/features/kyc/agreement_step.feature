@@ -43,6 +43,7 @@ Feature: KYC step 3 - Sign the agreement and submit
     Given I have signed the agreement
     When I click Sign Agreement on the KYC form
     Then the signed agreement should open for review
+    And the signed agreement review should be wide
     When I go back from the review
     And I click Sign Agreement on the KYC form
     And I submit the KYC from the review
@@ -53,3 +54,9 @@ Feature: KYC step 3 - Sign the agreement and submit
     And the profile KYC badge should say "KYC In progress"
     And the KYC in progress banner should be shown
     And the KYC notice should say "Your KYC verification is in progress."
+    When I open the "KYC Details" profile tab
+    And I open the "PAN card" document on my profile
+    Then the document preview should show a PDF
+    When I close the document preview
+    And I open the "Cancelled cheque / passbook" document on my profile
+    Then the document preview should show the image

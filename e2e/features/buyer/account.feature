@@ -35,7 +35,7 @@ Feature: Buyer account
     And I enter the mobile number "9000000001" in the sign-in window
     And I click "Continue"
     And I enter the wrong OTP "000000"
-    Then I should see "Incorrect OTP. 2 attempts left."
+    Then I should see "Incorrect OTP. Please try again."
     And I should see "Enter the 6-digit code"
 
   Scenario: A new mobile number creates an account

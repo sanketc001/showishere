@@ -1,0 +1,31 @@
+{% extends "admin/index.html" %}
+
+{% block content %}
+{% if approvals %}
+<div id="approvals" class="module" style="margin-bottom:24px">
+  <h2>Waiting for approval{% if approvals.total %} ({{ approvals.total }}){% endif %}</h2>
+  {% if not approvals.total %}
+  <p style="padding:12px 16px;margin:0">Nothing is waiting for approval.</p>
+  {% endif %}
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;padding:12px">
+  {% for g in approvals.groups %}
+    <section class="sih-approval" data-group="{{ g.title }}" style="border:1px solid var(--hairline-color,#e5e7eb);border-radius:8px;padding:12px">
+      <h3 style="margin:0 0 4px;font-size:14px;display:flex;justify-content:space-between;gap:8px">
+        <a href="{{ g.list_url }}">{{ g.title }}</a>
+        <span class="sih-count" style="background:{% if g.count %}#f5c518{% else %}#e5e7eb{% endif %};border-radius:999px;padding:0 8px;font-weight:600">{{ g.count }}</span>
+      </h3>
+      <p style="margin:0 0 8px;font-size:12px;color:var(--body-quiet-color,#6b7280)">{{ g.hint }}</p>
+      {% if g.items %}
+      <ul style="margin:0;padding-left:16px">
+        {% for it in g.items %}<li><a href="{{ it.url }}">{{ it.label }}</a>{% if it.when %} <span style="color:#6b7280;font-size:11px">· {{ it.when|date:"d M, H:i" }}</span>{% endif %}</li>{% endfor %}
+      </ul>
+      {% else %}
+      <p style="margin:0;font-size:12px;color:#6b7280">None pending.</p>
+      {% endif %}
+    </section>
+  {% endfor %}
+  </div>
+</div>
+{% endif %}
+{{ block.super }}
+{% endblock %}

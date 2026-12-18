@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { ArrowLeftRight, Download, Envelope, Funnel, Plus, PlusLg, Search, Trash, XLg } from 'react-bootstrap-icons'
 import { ErrorState, Modal, PageLoader, Pagination, Spinner } from '../../../components/ui'
 import { api, download, qs } from '../../../lib/api'
-import { dateLong, time12 } from '../../../lib/format'
+import { dateLong, inr, time12 } from '../../../lib/format'
 import { useToast } from '../../../lib/toast'
 import { FrozenNotice, Menu, TicketPill, useEventId, useOrgEvent, type EventMode } from '../shared'
 import type { AttendeeRow, PageMeta } from '../types'
@@ -13,7 +13,7 @@ type Resp = {
   mode: EventMode; total: number; online: AttendeeRow[]; online_meta: PageMeta; form_labels: string[]
   offline: AttendeeRow[]; offline_count: number
   slots: { id: number; label: string }[]
-  ticket_types: { id: number; name: string; available: number; slot: number | null }[]
+  ticket_types: { id: number; name: string; price: string; available: number; slot: number | null }[]
 }
 
 const answerText = (r: AttendeeRow, label: string) => {
@@ -37,7 +37,6 @@ function OfflinePanel({ open, onClose, types, slots, eventId }: { open: boolean;
     onError: (e: Error) => toast(e.message, 'error'),
   })
   if (!open) return null
-  const sel = slotTypes.find((t) => t.id === tt)
   return (
     <div className="animate-fade fixed inset-0 z-50 flex justify-end bg-black/30" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="animate-slide-up h-full w-full max-w-sm overflow-y-auto bg-white p-6 shadow-lift">
@@ -45,7 +44,7 @@ function OfflinePanel({ open, onClose, types, slots, eventId }: { open: boolean;
           <h3 className="flex items-center gap-2 font-semibold text-accent"><PlusLg /> Add Offline Ticket</h3>
           <button aria-label="Close" onClick={onClose} className="rounded-full p-1.5 text-gray-500 hover:bg-gray-100"><XLg /></button>
         </div>
-        <p className="mt-2 text-xs text-gray-500">Offline tickets are issued at ₹0 in your sales records (sold at the box office or as complimentary passes).</p>
+        <p className="mt-2 text-xs text-gray-500">Offline tickets (sold at the box office) carry the ticket category's regular price – never the early-bird price.</p>
         <label className="mt-6 block"><span className="label">Select Event Date</span>
           <select className="input disabled:bg-gray-50 disabled:text-gray-500" value={slot} disabled={single} onChange={(e) => { setSlot(e.target.value ? Number(e.target.value) : ''); setTt('') }}>
             {!single && <option value="">Choose Event Date</option>}
@@ -55,7 +54,7 @@ function OfflinePanel({ open, onClose, types, slots, eventId }: { open: boolean;
         <label className="mt-4 block"><span className="label">Select Ticket Type</span>
           <select className="input" value={tt} disabled={!slot} onChange={(e) => { setTt(e.target.value ? Number(e.target.value) : ''); setQty(1) }}>
             <option value="">Choose ticket type</option>
-            {slotTypes.map((t) => <option key={t.id} value={t.id} disabled={!t.available}>{t.name} ({t.available} left)</option>)}
+            {slotTypes.map((t) => <option key={t.id} value={t.id}>{t.name} · {Number(t.price) ? inr(t.price) : 'Free'}</option>)}
           </select>
         </label>
         <div className="mt-4">
@@ -64,12 +63,12 @@ function OfflinePanel({ open, onClose, types, slots, eventId }: { open: boolean;
             <span className="text-sm">{qty}</span>
             <span className="flex gap-3">
               <button className="px-2 text-lg text-gray-600" onClick={() => setQty(Math.max(1, qty - 1))} aria-label="Decrease">−</button>
-              <button className="px-2 text-gray-600" onClick={() => setQty(Math.min(sel?.available || 500, qty + 1))} aria-label="Increase"><Plus size={18} /></button>
+              <button className="px-2 text-gray-600" onClick={() => setQty(Math.min(500, qty + 1))} aria-label="Increase"><Plus size={18} /></button>
             </span>
           </div>
         </div>
-        <p className="mt-3 text-[11px] text-gray-400">Offline tickets use the existing ticket quantity – they never add to it.</p>
-        <button className="btn-accent mt-6 w-full" disabled={!tt || !slot || qty > (sel?.available ?? 0) || add.isPending} onClick={() => add.mutate()}>{add.isPending ? <Spinner className="h-4 w-4" /> : 'Add Ticket'}</button>
+        <p className="mt-3 text-[11px] text-gray-400">Offline tickets have their own quantity – they are not taken from the online tickets.</p>
+        <button className="btn-accent mt-6 w-full" disabled={!tt || !slot || qty < 1 || qty > 500 || add.isPending} onClick={() => add.mutate()}>{add.isPending ? <Spinner className="h-4 w-4" /> : 'Add Ticket'}</button>
       </div>
     </div>
   )
@@ -215,12 +214,13 @@ export default function Attendees() {
           </div>
           <div className="mt-2 overflow-x-auto rounded-lg border border-gray-200 bg-white">
             <table className="w-full min-w-[560px] text-left text-xs">
-              <thead className="border-b border-gray-200 text-[11px] text-gray-600"><tr>{['Ticket ID', 'Ticket Type', 'Added On', 'Actions'].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
+              <thead className="border-b border-gray-200 text-[11px] text-gray-600"><tr>{['Ticket ID', 'Ticket Type', 'Price', 'Added On', 'Actions'].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
               <tbody>
                 {data.offline.map((r) => (
                   <tr key={r.code} className="border-b border-gray-100">
                     <td className="px-4 py-3 font-medium">{r.code}</td>
                     <td className="px-4 py-3"><TicketPill name={r.ticket_type} /></td>
+                    <td className="px-4 py-3" data-col="price">{Number(r.price) ? inr(r.price) : 'Free'}</td>
                     <td className="px-4 py-3 text-gray-500">{fmtDT(r.registered_at)}</td>
                     <td className="px-4 py-3">
                       <button aria-label="Download e-ticket" title="Download e-ticket" disabled={!live} className="rounded p-1.5 text-gray-600 hover:bg-gray-100 disabled:opacity-40" onClick={() => dl(r)}><Download /></button>
@@ -228,7 +228,7 @@ export default function Attendees() {
                     </td>
                   </tr>
                 ))}
-                {!data.offline.length && <tr><td colSpan={4} className="py-8 text-center text-sm text-muted">No offline tickets yet.</td></tr>}
+                {!data.offline.length && <tr><td colSpan={5} className="py-8 text-center text-sm text-muted">No offline tickets yet.</td></tr>}
               </tbody>
             </table>
           </div>

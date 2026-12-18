@@ -7,7 +7,7 @@ import { EmptyBox, ErrorState, PageLoader } from '../../components/ui'
 import { api, download, qs } from '../../lib/api'
 import { inr } from '../../lib/format'
 import { useToast } from '../../lib/toast'
-import { Tabs } from './shared'
+import { Tabs, TOOLTIP_PROPS } from './shared'
 
 type ReportData = {
   cards: { net_sales: number; net_earnings: number; refunds: number; registrations: number }
@@ -19,23 +19,33 @@ type ReportData = {
 
 const TYPE_COLORS = ['#3b82f6', '#8b5cf6', '#22c3a6', '#f59e0b', '#ef4444', '#94a3b8', '#ec4899', '#14b8a6', '#6366f1', '#84cc16']
 
+const RAD = Math.PI / 180
+
+/** Percent labels sit just outside the ring, inside the chart box, so nothing is cut off. */
+function DonutLabel({ cx, cy, midAngle, outerRadius, percent, fill }: { cx?: number; cy?: number; midAngle?: number; outerRadius?: number; percent?: number; fill?: string }) {
+  if (!percent || percent < 0.04 || cx == null || cy == null || midAngle == null || outerRadius == null) return null
+  const r = outerRadius + 14
+  const x = cx + r * Math.cos(-midAngle * RAD)
+  const y = cy + r * Math.sin(-midAngle * RAD)
+  return <text x={x} y={y} fill={fill} fontSize={11} textAnchor="middle" dominantBaseline="central">{`${Math.round(percent * 100)}%`}</text>
+}
+
 function Donut({ data, center, sub }: { data: { name: string; value: number; color: string }[]; center: string; sub: string }) {
   const total = data.reduce((s, d) => s + d.value, 0)
   return (
-    <div className="relative h-48 w-48 shrink-0">
+    <div className="relative h-56 w-56 shrink-0" data-testid="donut">
       <ResponsiveContainer>
-        <PieChart>
-          <Pie data={total ? data : [{ name: 'None', value: 1, color: '#e5e7eb' }]} dataKey="value" innerRadius={52} outerRadius={78} stroke="#fff" strokeWidth={2} startAngle={90} endAngle={-270}
-            label={total ? ({ percent }: { percent?: number }) => ((percent || 0) > 0.04 ? `${Math.round((percent || 0) * 100)}%` : '') : undefined}
-            labelLine={false}
+        <PieChart margin={{ top: 4, right: 4, bottom: 4, left: 4 }}>
+          <Pie data={total ? data : [{ name: 'None', value: 1, color: '#e5e7eb' }]} dataKey="value" innerRadius={50} outerRadius={74} stroke="#fff" strokeWidth={2} startAngle={90} endAngle={-270}
+            label={total ? DonutLabel : undefined} labelLine={false} isAnimationActive={false}
           >
             {(total ? data : [{ color: '#e5e7eb' }]).map((d, i) => <Cell key={i} fill={d.color} />)}
           </Pie>
-          {total > 0 && <Tooltip />}
+          {total > 0 && <Tooltip {...TOOLTIP_PROPS} />}
         </PieChart>
       </ResponsiveContainer>
-      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-        <span className="text-base font-semibold text-gray-900">{center}</span>
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-14 text-center">
+        <span className="max-w-full truncate text-sm font-semibold text-gray-900" title={center}>{center}</span>
         <span className="text-[11px] text-gray-500">{sub}</span>
       </div>
     </div>
@@ -114,9 +124,9 @@ export default function Report() {
               </div>
 
               <div className="mt-10 grid gap-4 lg:grid-cols-2">
-                <div className="rounded-md border border-gray-300 bg-white p-6">
+                <div className="min-w-0 overflow-hidden rounded-md border border-gray-300 bg-white p-6">
                   <h3 className="text-sm font-semibold text-gray-800">Ticket Sales by Mode</h3>
-                  <div className="mt-4 flex flex-col items-center gap-6 sm:flex-row">
+                  <div className="mt-4 flex min-w-0 flex-col items-center gap-6 sm:flex-row">
                     <Donut
                       center={modeTotal ? inr(modeTotal, 2) : String(modeQty)}
                       sub={modeTotal ? 'Total Sales' : 'Tickets'}
@@ -138,16 +148,16 @@ export default function Report() {
                     </div>
                   </div>
                 </div>
-                <div className="rounded-md border border-gray-300 bg-white p-6">
+                <div className="min-w-0 overflow-hidden rounded-md border border-gray-300 bg-white p-6">
                   <h3 className="text-sm font-semibold text-gray-800">Sales by Ticket Category</h3>
-                  <div className="mt-4 flex flex-col items-center gap-6 sm:flex-row">
+                  <div className="mt-4 flex min-w-0 flex-col items-center gap-6 sm:flex-row">
                     <Donut center={String(totalQty)} sub="Total Tickets" data={data.by_type.map((t, i) => ({ name: t.name, value: t.qty, color: TYPE_COLORS[i % TYPE_COLORS.length] }))} />
-                    <div className="w-full space-y-2.5 text-xs">
+                    <div className="w-full min-w-0 space-y-2.5 text-xs">
                       {data.by_type.length === 0 && <p className="text-gray-400">No ticket sales yet.</p>}
                       {data.by_type.slice(0, 8).map((t, i) => (
-                        <div key={t.name} className="flex items-center justify-between gap-3">
-                          <span className="flex items-center gap-2 text-gray-700"><span className="h-2.5 w-2.5 rounded-full" style={{ background: TYPE_COLORS[i % TYPE_COLORS.length] }} />{t.name}</span>
-                          <span className="text-gray-600">{t.qty} ({pct(t.qty, totalQty)}%)</span>
+                        <div key={t.name} className="flex min-w-0 items-center justify-between gap-3">
+                          <span className="flex min-w-0 items-center gap-2 text-gray-700" title={t.name}><span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: TYPE_COLORS[i % TYPE_COLORS.length] }} /><span className="truncate">{t.name}</span></span>
+                          <span className="shrink-0 text-gray-600">{t.qty} ({pct(t.qty, totalQty)}%)</span>
                         </div>
                       ))}
                     </div>

@@ -19,6 +19,11 @@ import Profile from './Profile'
 import Report from './Report'
 import EventWizard from './wizard/EventWizard'
 
+/** A new wizard for every navigation, so "Create new event" from inside the wizard starts empty. */
+function FreshWizard() {
+  return <EventWizard key={useLocation().key} />
+}
+
 function RequireOrganizer() {
   const { user, loading } = useAuth()
   const location = useLocation()
@@ -36,8 +41,8 @@ export default function OrganizerApp() {
         <Route element={<PortalShell variant="main" />}>
           <Route index element={<Dashboard />} />
           <Route path="events" element={<MyEvents />} />
-          <Route path="events/new" element={<EventWizard />} />
-          <Route path="events/:id/edit" element={<EventWizard />} />
+          <Route path="events/new" element={<FreshWizard />} />
+          <Route path="events/:id/edit" element={<FreshWizard />} />
           <Route path="paycheque" element={<Paycheque />} />
           <Route path="report" element={<Report />} />
           <Route path="profile" element={<Profile />} />

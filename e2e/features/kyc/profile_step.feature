@@ -23,7 +23,7 @@ Feature: KYC step 1 - Create profile
       | Contact email          | Enter a valid email, then verify it.              |
       | Account holder name    | Enter the account holder name.                    |
       | Account type           | Select the account type.                          |
-      | Bank name              | Enter the bank name.                              |
+      | Bank name              | Select the bank.                                  |
       | Account number         | Enter the account number.                         |
       | Confirm account number | Re-enter the account number.                      |
       | IFSC                   | Enter the IFSC.                                   |
@@ -44,9 +44,11 @@ Feature: KYC step 1 - Create profile
     When I enter "ABCD1234" as the KYC PAN
     Then the KYC PAN should be flagged with "Enter a valid 10-character PAN."
     When I enter "12ABC" as the KYC GST number
-    Then the KYC GST number should be flagged with "Enter a valid 15-character GSTIN."
+    Then the KYC GST number should be flagged with "Enter a valid GSTIN, e.g. 12ABCDE1234F1Z5."
     And the GST declaration box should not be shown
-    When I enter "19ABCDE1234F1Z5" as the KYC GST number
+    When I enter "12ABCDE1234F1X5" as the KYC GST number
+    Then the KYC GST number should be flagged with "Enter a valid GSTIN, e.g. 12ABCDE1234F1Z5."
+    When I enter "12ABCDE1234F1Z5" as the KYC GST number
     Then the KYC GST number should not be flagged
     When I clear the KYC GST number
     Then the GST declaration box should be shown
@@ -78,6 +80,22 @@ Feature: KYC step 1 - Create profile
     And I click Proceed on the GST declaration
     Then the GST declaration should be accepted on the form
     And the KYC GST declaration should not be flagged
+    And the KYC GST number field should not be shown
+    When I untick the GST declaration on the form
+    Then the KYC GST number field should be shown
+
+  Scenario: The PAN field has no GSTIN hint and the GST number shows an example
+    Then I should not see "PAN will be used to retrieve GSTIN"
+    And the KYC GST number placeholder should be "E.G. 12ABCDE1234F1Z5"
+
+  Scenario: The bank is picked from a list of Indian banks with no "Other" choice
+    Then the KYC Bank name should be a drop-down
+    And the KYC bank list should offer "State Bank of India, HDFC Bank, ICICI Bank, Punjab & Sind Bank, Jammu & Kashmir Bank, Citibank"
+    And the KYC bank list should have 38 banks
+    And the KYC bank list should not offer "Other"
+    When I enter "Axis Bank" as the KYC Bank name
+    Then the KYC Bank name should contain "Axis Bank"
+    And the KYC Bank name should not be flagged
 
   Scenario: The contact email is verified with an OTP and then locked
     Then the Verify link should not be shown for the contact email
@@ -86,7 +104,7 @@ Feature: KYC step 1 - Create profile
     When I enter a new contact email
     And I click Verify next to the contact email
     And I enter a wrong email OTP
-    Then the email verification should say "Incorrect OTP. 2 attempts left."
+    Then the email verification should say "Incorrect OTP. Please try again."
     When I enter the email OTP I received
     Then the email verification popup should close
     And I should see a toast "Email verified"

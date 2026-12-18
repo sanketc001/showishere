@@ -24,7 +24,8 @@ const STEPS: { key: string; label: string; title: string; sub: string; C: (p: St
 
 const scrollTop = () => document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' })
 
-function StepTabs({ step, reachable, onPick, className = '' }: { step: number; reachable: (i: number) => boolean; onPick: (i: number) => void; className?: string }) {
+/** Progress only: the tabs are locked, the organizer moves with the Back / next-step buttons. */
+function StepTabs({ step, className = '' }: { step: number; className?: string }) {
   return (
     <nav className={clsx('scrollbar-none flex items-center gap-1 overflow-x-auto', className)} aria-label="Event steps">
       {STEPS.map((s, i) => {
@@ -33,11 +34,12 @@ function StepTabs({ step, reachable, onPick, className = '' }: { step: number; r
           <button
             key={s.key}
             type="button"
-            disabled={!reachable(i)}
-            onClick={() => onPick(i)}
+            disabled
+            aria-current={i === step ? 'step' : undefined}
+            title="Use the Back and next-step buttons to move between steps"
             className={clsx(
               'flex shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-xs transition disabled:cursor-default',
-              i === step ? 'border-l-[3px] border-accent bg-tint font-semibold text-accent' : done ? 'text-gray-600 hover:bg-gray-50' : 'text-gray-400',
+              i === step ? 'border-l-[3px] border-accent bg-tint font-semibold text-accent' : done ? 'text-gray-600' : 'text-gray-400',
             )}
           >
             <span className={clsx('grid h-5 w-5 place-items-center rounded-full text-[10px] font-semibold', i === step ? 'bg-accent text-white' : 'bg-gray-100 text-gray-400')}>
@@ -118,10 +120,9 @@ export default function EventWizard() {
       try {
         const saved = await save()
         if (kind === 'draft') {
-          // Save as Draft keeps the organizer in the wizard and moves on to the next tab.
-          await bumpStep(saved, Math.min(STEPS.length, step + 2))
+          // Save as Draft stays on this tab; only the next-step button moves on.
+          await bumpStep(saved, step + 1)
           toast('Saved as draft')
-          if (!last) goTo(step + 1)
         } else if (last) {
           setPreview(true)
         } else {
@@ -144,12 +145,10 @@ export default function EventWizard() {
   }
 
   const S = STEPS[step]
-  const maxReach = ev ? Math.max(1, ev.wizard_step || 1) : 1
-  const reachable = (i: number) => !!ev && !busy && i < Math.max(maxReach, step + 1)
   return (
     <div>
-      <PortalHeaderCenter><StepTabs step={step} reachable={reachable} onPick={goTo} /></PortalHeaderCenter>
-      <StepTabs step={step} reachable={reachable} onPick={goTo} className="mb-5 border-b border-gray-200 pb-3 lg:hidden" />
+      <PortalHeaderCenter><StepTabs step={step} /></PortalHeaderCenter>
+      <StepTabs step={step} className="mb-5 border-b border-gray-200 pb-3 lg:hidden" />
       <div className="card mx-auto max-w-4xl px-5 pt-5 md:px-10 md:pt-10">
         <StepTitle title={S.title} sub={S.sub} />
         {last && profile && profile.kyc_status !== 'approved' && <div className="mb-6"><KycNotice status={profile.kyc_status} /></div>}

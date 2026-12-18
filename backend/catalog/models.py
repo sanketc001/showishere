@@ -441,10 +441,11 @@ class EventSlot(models.Model):
 
     @property
     def duration_minutes(self):
+        """End time minus start time. The dates don't count: 18 Jan 16:00 to 20 Jan 19:00 is 3 hours."""
         if not self.end_time:
             return None
-        end = dt.datetime.combine(self.end_date or self.date, self.end_time)
-        mins = int((end - dt.datetime.combine(self.date, self.start_time)).total_seconds() // 60)
+        day = dt.date(2000, 1, 1)
+        mins = int((dt.datetime.combine(day, self.end_time) - dt.datetime.combine(day, self.start_time)).total_seconds() // 60)
         return mins if mins > 0 else None
 
     @property
@@ -482,16 +483,55 @@ class TicketType(models.Model):
     def __str__(self):
         return f"{self.event} – {self.name}"
 
-    def sold(self):
+    def _online_tickets(self):
+        """Online tickets that hold inventory: paid, or pending and still inside the 15-minute hold.
+        Offline tickets have their own quantity and never use this ticket's inventory."""
         from orders.models import Ticket
 
         hold = timezone.now() - dt.timedelta(minutes=15)
-        return Ticket.objects.filter(ticket_type=self, status__in=["valid", "used"]).filter(
+        return Ticket.objects.filter(ticket_type=self, status__in=["valid", "used"], is_offline=False).filter(
             models.Q(order__status="paid") | models.Q(order__status="pending", order__created_at__gte=hold)
-        ).count()
+        )
 
-    def available(self):
-        return max(0, self.quantity - self.sold())
+    def sold(self):
+        return self._online_tickets().count()
+
+    def eb_sold(self):
+        return self._online_tickets().filter(is_early_bird=True).count()
+
+    def has_early_bird(self):
+        return self.eb_price is not None and self.eb_quantity > 0
+
+    def eb_over(self, now=None, eb_sold=None):
+        """True once the early-bird offer has ended (past its end, or sold out) – or there is none."""
+        if not self.has_early_bird():
+            return True
+        now = now or timezone.now()
+        eb_sold = self.eb_sold() if eb_sold is None else eb_sold
+        return bool((self.eb_end and now > self.eb_end) or eb_sold >= self.eb_quantity)
+
+    def breakdown(self, now=None):
+        """Regular and early-bird inventory. While the offer runs its quantity is taken out of the
+        total (100 with 10 EB -> 90 regular); once it ends the unsold EB tickets go back to regular
+        (4 unsold -> 94)."""
+        sold, eb_sold = self.sold(), self.eb_sold()
+        regular_sold = sold - eb_sold
+        if not self.has_early_bird():
+            return {"regular_quantity": self.quantity, "regular_sold": regular_sold, "regular_available": max(0, self.quantity - sold),
+                    "eb_quantity": 0, "eb_sold": 0, "eb_available": 0, "eb_active": False, "eb_returned": 0}
+        over = self.eb_over(now, eb_sold)
+        returned = max(0, self.eb_quantity - eb_sold) if over else 0
+        regular_qty = self.quantity - self.eb_quantity + returned
+        return {
+            "regular_quantity": regular_qty, "regular_sold": regular_sold, "regular_available": max(0, regular_qty - regular_sold),
+            "eb_quantity": self.eb_quantity, "eb_sold": eb_sold, "eb_available": 0 if over else max(0, self.eb_quantity - eb_sold),
+            "eb_active": not over, "eb_returned": returned,
+        }
+
+    def available(self, now=None):
+        """Tickets a buyer can take right now: early-bird stock while that price applies, else regular stock."""
+        b = self.breakdown(now)
+        return b["eb_available"] if self.current_price(now)[1] else b["regular_available"]
 
     def on_sale(self, now=None):
         now = now or timezone.now()
@@ -499,11 +539,8 @@ class TicketType(models.Model):
 
     def current_price(self, now=None):
         now = now or timezone.now()
-        if self.eb_price is not None and self.eb_start and self.eb_end and self.eb_start <= now <= self.eb_end:
-            from orders.models import Ticket
-
-            eb_sold = Ticket.objects.filter(ticket_type=self, order__status="paid", is_early_bird=True).count()
-            if not self.eb_quantity or eb_sold < self.eb_quantity:
+        if self.has_early_bird() and self.eb_start and self.eb_end and self.eb_start <= now <= self.eb_end:
+            if self.eb_sold() < self.eb_quantity:
                 return self.eb_price, True
         return self.price, False
 
@@ -628,6 +665,31 @@ class CancellationRequest(models.Model):
 
     def __str__(self):
         return f"{self.request_id} – {self.event}"
+
+
+class SeatMapTemplate(models.Model):
+    """Seat map layouts kept on the server (made with the seat map editor). Organizers load one
+    in the editor as a starting point instead of uploading a .json file."""
+
+    name = models.CharField(max_length=120)
+    venue_name = models.CharField(max_length=150, blank=True)
+    city = models.ForeignKey(City, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    layout = models.JSONField(default=dict, help_text="Plan JSON saved from the seat map editor")
+    is_active = models.BooleanField(default=True)
+    sort_order = models.PositiveIntegerField(default=100)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["sort_order", "name"]
+
+    def __str__(self):
+        return self.name
+
+    def seat_count(self):
+        return sum(
+            1 for z in (self.layout or {}).get("zones", []) for r in z.get("rows", []) for s in r.get("seats", [])
+            if s.get("category") != "Reserved"
+        )
 
 
 class NewsletterSubscriber(models.Model):

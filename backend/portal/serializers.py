@@ -49,6 +49,20 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
     def validate_kyc_step(self, value):
         return max(1, min(3, value))
 
+    def validate_gst_number(self, value):
+        import re
+
+        value = (value or "").strip().upper()
+        if value and not re.fullmatch(r"\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]", value):
+            raise serializers.ValidationError("Enter a valid GSTIN, e.g. 12ABCDE1234F1Z5.")
+        return value
+
+    def validate(self, attrs):
+        # The GST declaration replaces the GST number.
+        if attrs.get("gst_declaration"):
+            attrs["gst_number"] = ""
+        return attrs
+
     def update(self, instance, validated_data):
         user = instance.user
         # The contact mobile is the verified signup mobile and cannot be changed here.
@@ -75,12 +89,14 @@ KYC_FIELDS = (
 class TicketTypeOrgSerializer(serializers.ModelSerializer):
     sold = serializers.SerializerMethodField()
     available = serializers.SerializerMethodField()
+    inventory = serializers.SerializerMethodField()
 
     class Meta:
         model = TicketType
         fields = [
             "id", "slot", "name", "seats_label", "description", "price", "quantity", "max_per_order", "sale_start",
             "sale_end", "eb_price", "eb_quantity", "eb_start", "eb_end", "is_paused", "sort_order", "sold", "available",
+            "inventory",
         ]
         extra_kwargs = {"slot": {"required": False}}
 
@@ -89,9 +105,23 @@ class TicketTypeOrgSerializer(serializers.ModelSerializer):
             return attrs.get(k, getattr(self.instance, k, None))
 
         price, qty = val("price") or 0, val("quantity") or 0
+        # Every field of the ticket form is mandatory (checked when a ticket is created or its sale
+        # dates are edited, so pausing an older ticket without sale dates still works).
+        if self.instance is None or "name" in attrs:
+            if not str(val("name") or "").strip():
+                raise serializers.ValidationError("Enter the ticket name.")
+        if self.instance is None or "quantity" in attrs:
+            if not qty:
+                raise serializers.ValidationError("Enter the ticket quantity.")
+        had_dates = self.instance is not None and self.instance.sale_start and self.instance.sale_end
+        if self.instance is None or (had_dates and ("sale_start" in attrs or "sale_end" in attrs)):
+            if not (val("sale_start") and val("sale_end")):
+                raise serializers.ValidationError("Enter the ticket sale start and end date & time.")
         if val("sale_start") and val("sale_end") and val("sale_end") <= val("sale_start"):
             raise serializers.ValidationError("Ticket sale end must be after the start.")
         if val("eb_price") is not None:
+            if not val("eb_quantity"):
+                raise serializers.ValidationError("Enter the early-bird quantity.")
             if val("eb_price") > price:
                 raise serializers.ValidationError("Early-bird price can't be above the regular price.")
             if not (val("eb_start") and val("eb_end")) or val("eb_end") <= val("eb_start"):
@@ -104,7 +134,10 @@ class TicketTypeOrgSerializer(serializers.ModelSerializer):
         return obj.sold()
 
     def get_available(self, obj):
-        return obj.available()
+        return obj.breakdown()["regular_available"]
+
+    def get_inventory(self, obj):
+        return obj.breakdown()
 
 
 class EventOrgListSerializer(serializers.ModelSerializer):

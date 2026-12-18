@@ -90,7 +90,9 @@ def send_otp(request):
             return Response({"detail": "This contact is already linked to another account."}, status=400)
     locked = OTP.locked_for(target, purpose)
     if locked:
-        return Response({"detail": f"Too many wrong attempts. Try again in {-(-locked // 60)} min.", "locked_for": locked}, status=429)
+        return Response({
+            "detail": f"OTP can be sent only {OTP.MAX_SENDS} times. Try again in {-(-locked // 60)} min.", "locked_for": locked,
+        }, status=429)
     otp = OTP.issue(target, purpose)
     deliver_otp(channel, target, otp)
     data = {"sent": True, "target": target, "resend_in": OTP.RESEND_AFTER, "valid_for": int(OTP.VALID_FOR.total_seconds())}

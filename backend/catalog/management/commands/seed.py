@@ -11,7 +11,7 @@ from django.utils.text import slugify
 from accounts.models import User
 from catalog.models import (
     Artist, Category, City, Discount, Event, EventSlot, EventType, FormQuestion, GuideOption, GuideQuestion, Interest,
-    Organizer, SubCategory, TicketType,
+    Organizer, SeatMapTemplate, SubCategory, TicketType,
 )
 from orders.models import CheckinStaff, Gate, Order, Ticket, Transaction
 
@@ -21,6 +21,36 @@ FIRST = ["Aarav", "Diya", "Rohit", "Sneha", "Arjun", "Ananya", "Kunal", "Priya",
          "Abdul", "Ibrar", "Koel", "Torsha", "Suchismita", "Premananda", "Riya", "Vivek", "Nandini", "Amit", "Pooja", "Sayan"]
 LAST = ["Sharma", "Das", "Ghosh", "Banerjee", "Rao", "Iyer", "Mannan", "Ahmad", "Dutta", "Biswas", "Mullick", "Sen",
         "Paul", "Roy", "Mukherjee", "Nair", "Gupta", "Bose"]
+
+
+def seat_plan(name, venue, rows, per_row, size=20, gap=26):
+    """A plan in the seat map editor's format: a stage and `rows` straight rows split into categories."""
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    cats = [("VIP", "#e03400"), ("Gold", "#1075da"), ("Regular", "#00819e")]
+    width = (per_row - 1) * gap
+    out_rows = []
+    for r in range(rows):
+        cat = cats[0][0] if r < 2 else cats[1][0] if r < rows // 2 + 1 else cats[2][0]
+        seats = [{
+            "id": f"s-{r}-{n}", "seat_guid": f"g-{r}-{n}", "seat_number": str(n + 1), "position": {"x": n * gap, "y": 0},
+            "size": size, "border_radius": 5, "category": "Wheelchair" if (r == rows - 1 and n in (0, per_row - 1)) else cat,
+        } for n in range(per_row)]
+        out_rows.append({
+            "id": f"r-{r}", "position": {"x": 0, "y": 90 + r * gap}, "row_number": letters[r], "row_label": "",
+            "row_number_position": "both", "seat_numbering": "numeric", "seat_start_at": 1, "seat_reversed": False,
+            "seat_label": "", "seats": seats,
+        })
+    stage = {"id": "stage", "shape": "stage", "position": {"x": width / 2 - 120, "y": 0}, "rotation": 0,
+             "stage": {"width": 240, "height": 50}, "color": "#e5e7eb", "border_color": "#6b7280", "text": "STAGE",
+             "text_size": 16, "text_color": "#374151", "text_position": {"x": 0, "y": -6}}
+    return {
+        "name": name, "venue_name": venue, "defaultSeatSize": size, "defaultBorderRadius": 5,
+        "categories": [{"name": n, "color": c, "price": "", "note": "", "fixed": False} for n, c in cats] + [
+            {"name": "Wheelchair", "color": "#003F87", "price": "", "note": "", "fixed": True, "icon": "wheelchair"},
+            {"name": "Reserved", "color": "#E9E9E9", "fixed": True, "frozen": True},
+        ],
+        "zones": [{"id": "zone-1", "name": "Ground floor", "locked": False, "position": {"x": 0, "y": 0}, "rows": out_rows, "areas": [stage]}],
+    }
 
 
 class Command(BaseCommand):
@@ -51,6 +81,9 @@ class Command(BaseCommand):
             self._event(spec, cities, subs, orgs, artists, today, rnd, guest)
         for spec in D.EXTRA_EVENTS:
             self._event(spec, cities, subs, orgs, artists, today, rnd, guest)
+        # Events at a venue with a saved layout get that seat map (shown by "View Seat Map").
+        for t in SeatMapTemplate.objects.all():
+            Event.objects.filter(venue_name=t.venue_name, status=Event.Status.LIVE).update(seat_map_layout=t.layout)
         self.stdout.write(self.style.SUCCESS(f"Seeded {Event.objects.count()} events, {Order.objects.count()} orders."))
 
     # ---------------------------------------------------------------
@@ -89,7 +122,35 @@ class Command(BaseCommand):
         if not FormQuestion.objects.exists():
             for i, (label, kind, options) in enumerate(D.FORM_QUESTIONS):
                 FormQuestion.objects.create(label=label, field_type=kind, options=options, sort_order=i)
+        self._scoped_questions(out)
+        self._seatmap_templates()
         return out
+
+    def _scope(self, subs, cat_name, sub_name, type_name):
+        cat = Category.objects.filter(name=cat_name).first()
+        sub = next((sc for (_, n), sc in subs.items() if n == sub_name and sc.category_id == cat.id), None) if sub_name else None
+        et = EventType.objects.filter(subcategory=sub, name=type_name).first() if sub and type_name else None
+        return {"category": cat, "subcategory": sub, "event_type": et}
+
+    def _scoped_questions(self, subs):
+        for i, (cat, sub, et, text, options) in enumerate(D.SCOPED_GUIDE_QUESTIONS):
+            if GuideQuestion.objects.filter(text=text).exists():
+                continue
+            q = GuideQuestion.objects.create(text=text, sort_order=50 + i, **self._scope(subs, cat, sub, et))
+            for j, (label, desc) in enumerate(options):
+                GuideOption.objects.create(question=q, label=label, description=desc, sort_order=j)
+        for i, (cat, sub, et, label, kind, options) in enumerate(D.SCOPED_FORM_QUESTIONS):
+            if not FormQuestion.objects.filter(label=label).exists():
+                FormQuestion.objects.create(label=label, field_type=kind, options=options, sort_order=50 + i, **self._scope(subs, cat, sub, et))
+
+    def _seatmap_templates(self):
+        if SeatMapTemplate.objects.exists():
+            return
+        for i, (name, venue, city, rows, per_row) in enumerate(D.SEATMAP_TEMPLATES):
+            SeatMapTemplate.objects.create(
+                name=name, venue_name=venue, city=City.objects.filter(name=city).first(), sort_order=i,
+                layout=seat_plan(name, venue, rows, per_row),
+            )
 
     def _organizers(self):
         out = {}

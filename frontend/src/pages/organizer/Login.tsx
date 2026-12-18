@@ -31,7 +31,7 @@ function Benefit({ b }: { b: BenefitItem }) {
   )
 }
 
-/** Mobile: the three benefits as an auto-advancing slider above the form. */
+/** Mobile: the three benefits as an auto-advancing slider above the form (no logo, no dots – the form shows the logo). */
 function BenefitSlider() {
   const [i, setI] = useState(0)
   useEffect(() => {
@@ -39,17 +39,11 @@ function BenefitSlider() {
     return () => clearInterval(t)
   }, [])
   return (
-    <div className="bg-white px-6 pb-6 pt-6 lg:hidden">
-      <Link to="/" className="mb-5 inline-block" aria-label="ShowIsHere home"><Logo /></Link>
+    <div className="bg-white px-6 py-6 lg:hidden" data-testid="benefit-slider">
       <div className="overflow-hidden">
         <div className="flex transition-transform duration-500" style={{ transform: `translateX(-${i * 100}%)` }}>
           {BENEFITS.map((b) => <div key={b.title} className="w-full shrink-0 pr-2"><Benefit b={b} /></div>)}
         </div>
-      </div>
-      <div className="mt-4 flex justify-center gap-2">
-        {BENEFITS.map((b, k) => (
-          <button key={b.title} aria-label={`Show benefit ${k + 1}`} onClick={() => setI(k)} className={`h-2 rounded-full transition-all ${k === i ? 'w-5 bg-accent' : 'w-2 bg-gray-300'}`} />
-        ))}
       </div>
     </div>
   )
@@ -201,13 +195,14 @@ export default function OrgLogin() {
 
   return (
     <div className="flex min-h-screen flex-col bg-white lg:grid lg:grid-cols-2">
-      <div className="hidden flex-col justify-center px-6 py-10 md:px-16 lg:flex">
-        <Link to="/" className="mb-10" aria-label="ShowIsHere home"><Logo /></Link>
-        <h2 className="mb-8 text-xl font-semibold leading-snug text-gray-900">
-          Benefits of using <span className="text-accent">showishere</span><br />our new event management tool
-        </h2>
-        <div className="grid gap-8">
-          {BENEFITS.map((b) => <Benefit key={b.title} b={b} />)}
+      <div className="hidden items-center justify-center px-6 py-10 md:px-16 lg:flex" data-testid="benefits">
+        <div className="max-w-md">
+          <h2 className="mb-8 text-xl font-semibold leading-snug text-gray-900">
+            Benefits of using <span className="text-accent">showishere</span><br />our new event management tool
+          </h2>
+          <div className="grid gap-8">
+            {BENEFITS.map((b) => <Benefit key={b.title} b={b} />)}
+          </div>
         </div>
       </div>
       <BenefitSlider />
@@ -219,7 +214,7 @@ export default function OrgLogin() {
             </div>
           )}
           <div className="rounded-xl bg-white/0 p-2">
-            <div className="mb-8 flex justify-center"><Logo /></div>
+            <div className="mb-8 flex justify-center"><Link to="/" aria-label="ShowIsHere home"><Logo /></Link></div>
             <div className="space-y-5">
               {(mode === 'forgot' || mode === 'forgot-otp' || mode === 'reset') && (
                 <p className="text-center text-sm text-gray-600">To Reset your password enter your registered mobile number to get OTP</p>

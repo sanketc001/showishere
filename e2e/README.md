@@ -73,6 +73,11 @@ Gotchas:
 - Toasts disappear after ~3.5 s. Read OTPs with `app.next_otp()` right after the click
   (the last one stays in `app.vars["last_otp"]`).
 - Admin pages render inside an iframe: use `page.frame_locator(...)` (see `steps/admin_steps.py`).
+- The seat map creator (`frontend/public/seat-editor`) opens in `<iframe title="Seat map editor">`
+  and talks to the wizard with postMessage; see `steps/seatmap_steps.py`. Seat maps are drawn as
+  SVG with one `[data-seat="Row A · Seat 1 · VIP"]` element per seat.
+- `app.go()` pushes history entries without a React Router key; to test "a fresh page", click the
+  real link or button the way a user would.
 
 Notes about the site under test:
 - Every scenario gets a fresh browser, so a fresh copy of the seeded database (the

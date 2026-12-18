@@ -1,8 +1,10 @@
 @wizard
 Feature: Create event wizard – steps 4 to 6, tickets, event features and contact
-  Tickets are created per date and time; one ticket can be copied to every date. An
-  early-bird quantity is part of the ticket's total quantity. "Select Your Seat" needs a
-  seat map. Event Features has a minimum age from 3 to 80, the admin's event guide
+  Tickets are created per date and time; one ticket can be copied to every date. Every
+  field of the ticket form is mandatory. An early-bird quantity is part of the ticket's total
+  quantity. The seat map is made in the built-in seat map creator (no image upload): it
+  starts with the event's venue name, can load a layout kept on the server, and once used
+  shows as a preview exactly as attendees will see it. "Select Your Seat" needs a seat map. Event Features has a minimum age from 3 to 80, the admin's event guide
   questions (all must be answered) and attendee form questions. The contact name and
   mobile are mandatory, and a preview is shown before submitting.
 
@@ -11,7 +13,7 @@ Feature: Create event wizard – steps 4 to 6, tickets, event features and conta
 
   Scenario: Seat map mode and early-bird quantity taken from the total
     Given I have a new event in the wizard at the "Seat Map & Ticket" step
-    Then the seat map creator link should point to "seats.pretix.eu"
+    Then the seat map section should have no image upload
     And the wizard's next button should be disabled
     When I choose the seat map mode "Select Your Seat"
     Then the wizard should say "needs a seat map"
@@ -31,6 +33,54 @@ Feature: Create event wizard – steps 4 to 6, tickets, event features and conta
     And the wizard ticket table should list "₹600 × 30"
     And the wizard's next button should be enabled
 
+  Scenario: Every field of the ticket form is mandatory
+    Given I have a new event in the wizard at the "Seat Map & Ticket" step
+    When I open the add ticket dialog
+    Then the ticket dialog field "Ticket name" should be marked as required
+    And the ticket dialog field "Price (₹)" should be marked as required
+    And the ticket dialog field "Quantity" should be marked as required
+    And the ticket dialog field "Sale start" should be marked as required
+    And the ticket dialog field "Sale end" should be marked as required
+    When I type only the ticket name "Gold" price 800 and quantity 100
+    Then the ticket dialog should say "All fields are mandatory – fill in the sale start and end."
+    And the ticket dialog button "Add ticket" should be disabled
+    When I set the ticket sale start and end
+    Then the ticket dialog button "Add ticket" should be enabled
+    When I tick the early-bird option in the ticket dialog
+    Then the ticket dialog field "EB price (₹)" should be marked as required
+    And the ticket dialog field "EB quantity" should be marked as required
+    And the ticket dialog field "EB start" should be marked as required
+    And the ticket dialog field "EB end" should be marked as required
+    And the ticket dialog button "Add ticket" should be disabled
+
+  Scenario: Make the seat map in the seat map creator and see the attendee preview
+    Given I have a new event in the wizard at the "Seat Map & Ticket" step
+    Then the seat map preview should be empty
+    When I open the seat map creator
+    Then the seat map creator should be open without its welcome dialog
+    And the seat map creator should show the venue name "E2E Hall"
+    When I open the saved layouts in the seat map creator
+    Then the seat map creator should offer the saved layout "Mahajati Sadan – Main hall"
+    And the seat map creator should offer the saved layout "Rabindra Sadan – Auditorium"
+    When I load the saved layout "Mahajati Sadan – Main hall" in the seat map creator
+    Then the seat map creator should show the venue name "E2E Hall"
+    When I use the seat map from the creator
+    Then the seat map creator should be closed
+    And I should see a toast "Seat map saved"
+    And the seat map preview should show 112 seats
+    And the seat map preview legend should list "VIP, Gold, Regular, Wheelchair"
+    When I point at seat 1 of row "A" in the seat map preview
+    Then the seat map tooltip should say "Row A · Seat 1 · VIP"
+    When I choose the seat map mode "Select Your Seat"
+    Then the wizard should not say "needs a seat map"
+    When I open the seat map creator
+    Then the seat map creator should show 112 seats
+    When I close the seat map creator
+    And I remove the seat map
+    Then I should see a toast "Seat map removed"
+    And the seat map preview should be empty
+    And the wizard should say "needs a seat map"
+
   Scenario: Free event tickets cost nothing
     Given I have a new event in the wizard at the "Seat Map & Ticket" step
     When I tick that this is a free event
@@ -43,7 +93,9 @@ Feature: Create event wizard – steps 4 to 6, tickets, event features and conta
     When I choose the schedule "Recurring event"
     And I choose the repeat "Daily"
     And I set a daily run from 10 to 11 days from now
-    And I set time slot 1 from 18:00 to 20:00
+    And I set time slot 1 from 14:00 to 16:00
+    And I add another time slot
+    And I set time slot 2 from 18:00 to 20:00
     And I fill the venue details
     And I continue to the next wizard step
     Then the wizard should be on the "Seat Map & Ticket" step

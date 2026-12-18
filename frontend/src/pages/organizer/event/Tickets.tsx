@@ -49,7 +49,8 @@ export default function Tickets() {
       </div>
       <p className="mb-4 text-xs text-gray-500">
         Each table lists the tickets sold for that date & time. <b>Pause</b> hides a ticket from buyers without deleting it.
-        {live && ' For a live event the ticket name and price are fixed; you can change the quantity or add an early-bird offer. Offline tickets never add to the quantity.'}
+        {' '}While an early-bird offer runs, its quantity is taken out of the ticket's quantity; unsold early-bird tickets go back to it when the offer ends.
+        {live && ' For a live event the ticket name and price are fixed; you can change the quantity or add an early-bird offer. Offline tickets have their own quantity.'}
       </p>
       <div className="space-y-4">
         {groups.map((g) => {
@@ -73,12 +74,18 @@ export default function Tickets() {
                         <tr key={t.id} className={clsx('border-t border-gray-100', t.is_paused && 'text-gray-400')}>
                           <td className="px-3 py-4 font-medium">{t.name}</td>
                           <td className="px-3 py-4">{Number(t.price)}</td>
-                          <td className="px-3 py-4">{t.quantity}</td>
-                          <td className="px-3 py-4">{t.available}</td>
+                          <td className="px-3 py-4" data-col="qty">
+                            {t.inventory?.regular_quantity ?? t.quantity}
+                            {!!t.inventory?.eb_returned && <span className="block text-[10px] text-green-700">incl. {t.inventory.eb_returned} unsold EB</span>}
+                          </td>
+                          <td className="px-3 py-4" data-col="available">{t.inventory?.regular_available ?? t.available}</td>
                           <td className="px-3 py-4 text-xs">{fmtDT(t.sale_start)}</td>
                           <td className="px-3 py-4 text-xs">{fmtDT(t.sale_end)}</td>
                           <td className="px-3 py-4">{t.eb_price ? Number(t.eb_price) : '—'}</td>
-                          <td className="px-3 py-4">{t.eb_price ? t.eb_quantity : '—'}</td>
+                          <td className="px-3 py-4" data-col="eb-qty">
+                            {t.eb_price ? t.eb_quantity : '—'}
+                            {t.eb_price && t.inventory && <span className="block text-[10px] text-gray-500">{t.inventory.eb_active ? `${t.inventory.eb_available} left` : 'ended'}</span>}
+                          </td>
                           <td className="px-3 py-4 text-xs">{fmtDT(t.eb_start)}</td>
                           <td className="px-3 py-4 text-xs">{fmtDT(t.eb_end)}</td>
                           <td className="px-3 py-4">

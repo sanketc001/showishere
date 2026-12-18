@@ -332,7 +332,7 @@ def et_add_offline_ticket(app):
     opts = types.locator("option:not([disabled])")
     first = [o for o in opts.all() if o.get_attribute("value")][0]
     types.select_option(first.get_attribute("value"))
-    app.vars["offline_type"] = (first.inner_text().split(" (")[0]).strip()
+    app.vars["offline_type"] = (first.inner_text().split(" · ")[0]).strip()
     panel.get_by_role("button", name="Add Ticket").click()
     app.settle(1200)
 
@@ -726,3 +726,84 @@ def et_cancel_submit(app):
 @then("my cancellation request should show its CR request ID")
 def et_cancel_rid(app):
     expect(app.page.locator("main").get_by_text(re.compile(r"Request ID: CR-\d{5}"))).to_be_visible(timeout=15_000)
+
+
+
+# ---- offline tickets: own quantity, regular price -------------------------------------------
+def ticket_cell(app, name: str, col: str) -> Locator:
+    return ticket_row(app, name).locator(f"td[data-col='{col}']")
+
+
+@when(parsers.parse('I note the "{name}" ticket\'s price and availability'))
+def et_note_ticket(app, name):
+    row = ticket_row(app, name)
+    expect(row).to_be_visible(timeout=15_000)
+    app.vars["tt_price"] = row.locator("td").nth(1).inner_text().strip()
+    app.vars["tt_available"] = ticket_cell(app, name, "available").inner_text().strip()
+
+
+@when(parsers.parse('I add {qty:d} offline tickets of the type "{name}"'))
+def et_add_offline_of(app, qty, name):
+    app.page.get_by_role("button", name="Add offline ticket").click()
+    panel = app.page.locator("div.fixed.inset-0").filter(has_text="Add Offline Ticket").last
+    expect(panel).to_be_visible()
+    date_sel = labelled(panel, "Select Event Date")
+    if date_sel.is_enabled() and date_sel.locator("option").count() > 1:
+        date_sel.select_option(index=1)
+    types = labelled(panel, "Select Ticket Type")
+    opt = types.locator("option", has_text=re.compile("^" + re.escape(name) + " · "))
+    types.select_option(opt.first.get_attribute("value"))
+    app.vars["offline_option"] = opt.first.inner_text()
+    for _ in range(qty - 1):
+        panel.get_by_role("button", name="Increase").click()
+    panel.get_by_role("button", name="Add Ticket").click()
+    app.settle(1500)
+
+
+@then(parsers.parse('the offline ticket type choice should show the regular price of "{name}"'))
+def et_offline_option_price(app, name):
+    price = int(float(app.vars["tt_price"].replace(",", "")))
+    assert f"₹{price:,}".replace(",", ",") in app.vars["offline_option"] or f"₹{price}" in app.vars["offline_option"], app.vars["offline_option"]
+
+
+@then("every offline ticket should cost the noted regular price")
+def et_offline_prices(app):
+    price = int(float(app.vars["tt_price"].replace(",", "")))
+    cells = offline_rows(app).locator("td[data-col='price']")
+    n = cells.count()
+    assert n > 0
+    for i in range(n):
+        txt = cells.nth(i).inner_text().replace(",", "").replace("₹", "").strip()
+        assert txt and float(txt) == price, f"offline ticket {i + 1} costs {cells.nth(i).inner_text()!r}, expected ₹{price}"
+
+
+@then(parsers.parse('the "{name}" ticket\'s availability should be unchanged'))
+def et_avail_unchanged(app, name):
+    expect(ticket_cell(app, name, "available")).to_have_text(app.vars["tt_available"], timeout=15_000)
+
+
+# ---- early bird taken from the quantity -----------------------------------------------------
+@when("I open the Tickets tab of this event")
+def et_open_tickets_of_new(app):
+    m = re.search(r"/organizer/events/(\d+)", app.page.url)
+    assert m, app.page.url
+    app.go(f"/organizer/events/{m.group(1)}/tickets")
+    expect(app.page.get_by_role("heading", name="Tickets")).to_be_visible(timeout=30_000)
+    app.settle(800)
+
+
+@then(parsers.parse('the ticket "{name}" should show quantity "{qty}" and available "{avail}"'))
+def et_ticket_qty_avail(app, name, qty, avail):
+    expect(ticket_cell(app, name, "qty")).to_contain_text(qty, timeout=15_000)
+    assert ticket_cell(app, name, "qty").inner_text().split("\n")[0].strip() == qty, ticket_cell(app, name, "qty").inner_text()
+    expect(ticket_cell(app, name, "available")).to_have_text(avail)
+
+
+@then(parsers.parse('the ticket "{name}" early-bird column should say "{text}"'))
+def et_ticket_eb(app, name, text):
+    expect(ticket_cell(app, name, "eb-qty")).to_contain_text(text)
+
+
+@then(parsers.parse('the ticket "{name}" quantity should note "{text}"'))
+def et_ticket_qty_note(app, name, text):
+    expect(ticket_cell(app, name, "qty")).to_contain_text(text)

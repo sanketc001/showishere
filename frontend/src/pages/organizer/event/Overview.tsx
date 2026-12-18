@@ -4,7 +4,7 @@ import { Area, AreaChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, R
 import { Avatar, ErrorState, PageLoader } from '../../../components/ui'
 import { api } from '../../../lib/api'
 import { inr } from '../../../lib/format'
-import { eventMode, FrozenNotice, useEventId, useOrgEvent } from '../shared'
+import { eventMode, FrozenNotice, TOOLTIP_PROPS, useEventId, useOrgEvent } from '../shared'
 
 type Overview = {
   event: { id: number; title: string; status: string }
@@ -79,7 +79,7 @@ export default function EventOverview() {
               <CartesianGrid vertical={false} stroke="#f1f3f7" />
               <XAxis dataKey="day" tickLine={false} axisLine={false} fontSize={10} />
               <YAxis tickLine={false} axisLine={false} fontSize={10} width={50} tickFormatter={(v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : v)} />
-              <Tooltip formatter={(v, n) => [inr(Number(v)), n === 'this' ? 'This week' : 'Previous week']} />
+              <Tooltip {...TOOLTIP_PROPS} formatter={(v, n) => [inr(Number(v)), n === 'this' ? 'This week' : 'Previous week']} />
               <Area type="monotone" dataKey="prev" stroke="#9ca3af" strokeDasharray="2 4" fill="none" strokeWidth={1.5} />
               <Area type="monotone" dataKey="this" stroke="#1a5ee8" strokeWidth={2.5} fill="url(#trend)" dot={{ r: 3, fill: '#fff', strokeWidth: 2 }} />
             </AreaChart>

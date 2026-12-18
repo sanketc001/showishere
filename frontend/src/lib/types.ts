@@ -69,6 +69,7 @@ export type EventDetail = EventCard & {
   interest_count: number; interest_label: string; is_interested: boolean; seat_map: string
   contact_name: string; contact_email: string; contact_phone: string; status: string; schedule_type: string
   repeat_mode?: string; event_format?: 'live' | 'virtual'; seat_mode?: 'general' | 'select'
+  seat_map_layout?: Record<string, unknown>
   guide?: { question: string; answer: string; description: string }[]; terms_list?: string[]
   attendee_form?: AttendeeFormField[]
 }

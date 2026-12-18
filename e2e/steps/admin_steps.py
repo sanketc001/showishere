@@ -23,6 +23,7 @@ ADMIN_LISTS = {
     "Guide questions": "/admin/catalog/guidequestion/",
     "Form questions": "/admin/catalog/formquestion/",
     "Cancellation requests": "/admin/catalog/cancellationrequest/",
+    "Seat map templates": "/admin/catalog/seatmaptemplate/",
 }
 
 
@@ -135,7 +136,7 @@ def submit_kyc(app, name: str, tmp_path):
     expect(p.get_by_text("Complete your KYC")).to_be_visible(timeout=60_000)
     p.get_by_placeholder("e.g. Bengal Wave Studios").fill(name)
     p.get_by_placeholder("E.G. ABCDE1234F").fill("ABCDE1234F")
-    p.get_by_placeholder("15-CHARACTER GSTIN").fill("27ABCDE1234F1Z5")
+    p.locator("[data-field=gst_number] input").fill("27ABCDE1234F1Z5")
     p.locator("[data-field=state] select").select_option("Maharashtra")
     p.get_by_placeholder("Building, street, area, city, PIN").fill("12 Test Road, Pune 411001")
     p.get_by_placeholder("Enter full name").fill("Test Person")
@@ -148,7 +149,7 @@ def submit_kyc(app, name: str, tmp_path):
     expect(p.locator("[data-field=contact_email]").get_by_text("Verified")).to_be_visible(timeout=60_000)
     p.locator("[data-field=bank_account_name] input").fill("Test Person")
     p.locator("[data-field=bank_account_type] select").select_option("savings")
-    p.get_by_placeholder("Enter bank name").fill("State Bank")
+    p.locator("[data-field=bank_name] select").select_option("State Bank of India")
     p.locator("[data-field=bank_account_number] input").fill("123456789012")
     p.locator("[data-field=confirm_account] input").fill("123456789012")
     p.get_by_placeholder("e.g. SBIN0001234").fill("SBIN0001234")
@@ -514,3 +515,46 @@ def features_list_unique(app):
     app.page.get_by_role("button", name="Features", exact=True).or_(app.page.get_by_role("tab", name="Features")).first.click()
     app.settle(800)
     expect(app.page.get_by_text(app.vars["unique"]).first).to_be_visible(timeout=30_000)
+
+
+
+# ---- approvals panel on the admin home ------------------------------------------------------
+def approval_group(app, title: str):
+    wait_admin(app)
+    return frame(app).locator(f"section.sih-approval[data-group='{title}']")
+
+
+@then(parsers.parse('the admin approvals panel should show {n:d} for "{title}"'))
+def approvals_count(app, n, title):
+    expect(approval_group(app, title).locator(".sih-count")).to_have_text(str(n), timeout=30_000)
+
+
+@then(parsers.parse('the admin approvals panel group "{title}" should list "{text}"'))
+def approvals_lists(app, title, text):
+    expect(approval_group(app, title).locator("li", has_text=text)).to_have_count(1)
+
+
+@then(parsers.parse('the public event page should show the title "{title}"'))
+def admin_public_page(app, title):
+    app.page.wait_for_url(lambda u: "/event/" in u, timeout=30_000)
+    expect(app.page.get_by_role("heading", name=title).first).to_be_visible(timeout=30_000)
+
+
+@when("I open the event page link of the first admin row")
+def admin_open_event_page(app):
+    wait_admin(app)
+    frame(app).locator("#result_list a.sih-site-link").first.click()
+
+
+@then(parsers.parse('the admin link "{text}" should show the document'))
+def admin_doc_link(app, text):
+    link = frame(app).get_by_role("link", name=text).first
+    expect(link).to_be_visible(timeout=15_000)
+    link.click()
+    box = app.page.get_by_test_id("doc-preview")
+    expect(box).to_be_visible(timeout=15_000)
+    shown = box.locator("iframe, img").first
+    expect(shown).to_be_visible()
+    assert (shown.get_attribute("src") or "").startswith("blob:"), shown.get_attribute("src")
+    app.page.get_by_role("dialog").get_by_role("button", name="Close").click()
+    expect(box).to_have_count(0)

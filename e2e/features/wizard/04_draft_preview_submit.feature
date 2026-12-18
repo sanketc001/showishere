@@ -1,20 +1,25 @@
 @wizard
 Feature: Create event wizard – drafts, preview and submitting for approval
-  "Save as Draft" saves the step and moves on to the next tab without leaving the wizard.
+  "Save as Draft" saves the step and stays on it; only the next-step button moves on.
   Drafts appear in My Events and can be resumed or deleted. The last step shows a full
   preview; submitting sends the event to the admin and locks it as "Pending approval".
 
   Background:
     Given I am logged in as the approved organizer
 
-  Scenario: Save as Draft moves to the next tab and the draft is listed in My Events
+  Scenario: Save as Draft stays on the tab and the draft is listed in My Events
     Given I start creating a new event
     When I fill the event details for "E2E Draft Event"
     And I save the wizard step as a draft
     Then I should see a toast "Saved as draft"
+    And the wizard should be on the "Event Details" step
+    And the address should contain "/edit"
+    When I continue to the next wizard step
+    Then the wizard should be on the "Artist & Content" step
+    When I search for the artist "Anirban Sen" and add them
+    And I save the wizard step as a draft
+    Then I should see a toast "Saved as draft"
     And the wizard should be on the "Artist & Content" step
-    When I go back one wizard step
-    Then the wizard should be on the "Event Details" step
     When I go to My Events
     Then the event card "E2E Draft Event" should have the status "DRAFT"
     And the event card "E2E Draft Event" should not offer the action "View live event page"

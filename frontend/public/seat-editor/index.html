@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Seating Plan Editor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Horizontal Toolbar -->
+    <header class="app-navbar">
+      <div class="c-toolbar" role="toolbar" aria-label="Editor Toolbar">
+        <!-- Group 1: File & Validation -->
+        <div class="toolbar-group">
+          <button class="icon-btn" id="btn-new" data-tooltip="Start a new plan" aria-label="Start a new plan">
+            <svg viewBox="0 0 24 24"><path d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20Z" /></svg>
+          </button>
+          <button class="icon-btn" id="btn-load" data-tooltip="Load plan (JSON)" aria-label="Load plan">
+            <svg viewBox="0 0 24 24"><path d="M19,20H4C2.89,20 2,19.1 2,18V6C2,4.89 2.89,4 4,4H10L12,6H19A2,2 0 0,1 21,8H21L4,8V18L6.14,10H23.21L20.93,18.5C20.7,19.37 19.92,20 19,20Z" /></svg>
+          </button>
+          <button class="icon-btn" id="btn-save" data-tooltip="Save plan (JSON)" aria-label="Save plan">
+            <svg viewBox="0 0 24 24"><path d="M15,9H5V5H15M12,19A3,3 0 0,1 9,16A3,3 0 0,1 12,13A3,3 0 0,1 15,16A3,3 0 0,1 12,19M17,3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V7L17,3Z" /></svg>
+          </button>
+          <button class="icon-btn" id="btn-export-pdf" data-tooltip="Export to PDF / Print" aria-label="Export to PDF">
+            <svg viewBox="0 0 24 24"><path d="M19,3H5C3.9,3 3,3.9 3,5V19C3,20.1 3.9,21 5,21H19C20.1,21 21,20.1 21,19V5C21,3.9 20.1,3 19,3M9.5,11.5C9.5,12.3 8.8,13 8,13H7V15H5.5V9H8C8.8,9 9.5,9.7 9.5,10.5V11.5M14.5,13.5C14.5,14.3 13.8,15 13,15H10.5V9H13C13.8,9 14.5,9.7 14.5,10.5V13.5M18.5,10.5H17V11.5H18.5V13H17V15H15.5V9H18.5V10.5M12,10.5H13V13.5H12V10.5M7,10.5H8V11.5H7V10.5Z" /></svg>
+          </button>
+          <button class="icon-btn validation-btn valid" id="btn-validation" data-tooltip="Plan is valid" aria-label="Validation status">
+            <svg class="icon-valid" viewBox="0 0 24 24"><path d="M12 2C6.5 2 2 6.5 2 12S6.5 22 12 22 22 17.5 22 12 17.5 2 12 2M12 20C7.59 20 4 16.41 4 12S7.59 4 12 4 20 7.59 20 12 16.41 20 12 20M16.59 7.58L10 14.17L7.41 11.59L6 13L10 17L18 9L16.59 7.58Z" /></svg>
+            <svg class="icon-invalid" viewBox="0 0 24 24"><path d="M15.73,3H8.27L3,8.27V15.73L8.27,21H15.73L21,15.73V8.27L15.73,3M13,17H11V15H13V17M13,13H11V7H13V13Z" /></svg>
+          </button>
+        </div>
+
+        <!-- Group 2: Selection & Drawing Tools -->
+        <div class="toolbar-group" id="tool-buttons">
+          <button class="icon-btn tool-btn current-tool" data-tool="select" data-tooltip="Select rows or shapes [V]" aria-label="Select rows or shapes">
+            <svg viewBox="0 0 24 24"><path d="M13.64,21.97C13.14,22.21 12.54,22 12.31,21.5L10.13,16.76L7.62,18.78C7.45,18.92 7.24,19 7,19A1,1 0 0,1 6,18V3A1,1 0 0,1 7,2C7.24,2 7.47,2.09 7.64,2.23L7.65,2.22L19.14,11.86C19.57,12.22 19.62,12.85 19.27,13.27C19.12,13.45 18.91,13.57 18.7,13.61L15.54,14.23L17.74,18.96C18,19.46 17.76,20.05 17.26,20.28L13.64,21.97Z" /></svg>
+          </button>
+          <button class="icon-btn tool-btn" data-tool="seatselect" data-tooltip="Select seats [S]" aria-label="Select seats">
+            <!-- Rounded-square seat + cursor icon -->
+            <svg viewBox="0 0 24 24">
+              <rect x="3" y="3" width="12" height="12" rx="3" ry="3" fill="none" stroke="currentColor" stroke-width="2" />
+              <path d="M13.5,11.5 L20.5,16.5 L17,17.2 L18.5,20.5 L16.7,21.3 L15.2,18 L13.2,19.5 Z" />
+            </svg>
+          </button>
+          <button class="icon-btn tool-btn" data-tool="rows" data-tooltip="Add rows [B]" aria-label="Add rows">
+            <!-- 3x3 grid of rounded-square seats -->
+            <svg viewBox="0 0 24 24">
+              <rect x="3" y="3" width="4.5" height="4.5" rx="1.2" />
+              <rect x="9.75" y="3" width="4.5" height="4.5" rx="1.2" />
+              <rect x="16.5" y="3" width="4.5" height="4.5" rx="1.2" />
+              <rect x="3" y="9.75" width="4.5" height="4.5" rx="1.2" />
+              <rect x="9.75" y="9.75" width="4.5" height="4.5" rx="1.2" />
+              <rect x="16.5" y="9.75" width="4.5" height="4.5" rx="1.2" />
+              <rect x="3" y="16.5" width="4.5" height="4.5" rx="1.2" />
+              <rect x="9.75" y="16.5" width="4.5" height="4.5" rx="1.2" />
+              <path d="M18.75,15.5 V21.5 M15.75,18.5 H21.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button class="icon-btn tool-btn" data-tool="row" data-tooltip="Add row [N]" aria-label="Add row">
+            <!-- Single row of rounded-square seats + plus -->
+            <svg viewBox="0 0 24 24">
+              <rect x="2.5" y="10" width="4.5" height="4.5" rx="1.2" />
+              <rect x="8.5" y="10" width="4.5" height="4.5" rx="1.2" />
+              <rect x="14.5" y="10" width="4.5" height="4.5" rx="1.2" />
+              <path d="M19,4 V9 M16.5,6.5 H21.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button class="icon-btn tool-btn" data-tool="rect" data-tooltip="Add rectangle [R]" aria-label="Add rectangle">
+            <svg viewBox="0 0 24 24"><path d="M19,6H22V8H19V11H17V8H14V6H17V3H19V6M17,17V14H19V19H3V6H11V8H5V17H17Z" /></svg>
+          </button>
+          <button class="icon-btn tool-btn" data-tool="circle" data-tooltip="Add circle [C]" aria-label="Add circle">
+            <svg viewBox="0 0 24 24"><path d="M11,19A6,6 0 0,0 17,13H19A8,8 0 0,1 11,21A8,8 0 0,1 3,13A8,8 0 0,1 11,5V7A6,6 0 0,0 5,13A6,6 0 0,0 11,19M19,5H22V7H19V10H17V7H14V5H17V2H19V5Z" /></svg>
+          </button>
+          <button class="icon-btn tool-btn" data-tool="ellipse" data-tooltip="Add ellipse [E]" aria-label="Add ellipse">
+            <svg viewBox="0 0 24 24"><path d="M11,19C7.69,19 5,16.76 5,14C5,11.24 7.69,9 11,9V7C6.58,7 3,10.13 3,14C3,17.87 6.58,21 11,21C15.42,21 19,17.87 19,14H17C17,16.76 14.31,19 11,19M19,5H22V7H19V10H17V7H14V5H17V2H19V5Z" /></svg>
+          </button>
+          <button class="icon-btn tool-btn" data-tool="polygon" data-tooltip="Add polygon [P]" aria-label="Add polygon">
+            <svg viewBox="0 0 24 24"><path d="M17,15.7V13H19V17L10,21L3,14L7,5H11V7H8.3L5.4,13.6L10.4,18.6L17,15.7M22,5V7H19V10H17V7H14V5H17V2H19V5H22Z" /></svg>
+          </button>
+          <button class="icon-btn tool-btn" data-tool="stage" data-tooltip="Add curved stage [U]" aria-label="Add curved stage">
+            <svg viewBox="0 0 24 24">
+              <path d="M3,7 H21 V11 Q12,19 3,11 Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <button class="icon-btn tool-btn" data-tool="text" data-tooltip="Add text [T]" aria-label="Add text">
+            <svg viewBox="0 0 24 24"><path d="M3,6H15V8.5H10.5V19H7.5V8.5H3V6M19,3V6H22V8H19V11H17V8H14V6H17V3H19Z" /></svg>
+          </button>
+        </div>
+
+        <!-- Group 3: History -->
+        <div class="toolbar-group">
+          <button class="icon-btn" id="btn-undo" data-tooltip="Undo [Ctrl+Z]" aria-label="Undo" disabled>
+            <svg viewBox="0 0 24 24"><path d="M12.5,8C9.85,8 7.45,9 5.6,10.6L2,7V16H11L7.38,12.38C8.77,11.22 10.54,10.5 12.5,10.5C16.04,10.5 19.05,12.81 20.1,16L22.47,15.22C21.08,11.03 17.15,8 12.5,8Z" /></svg>
+          </button>
+          <button class="icon-btn" id="btn-redo" data-tooltip="Redo [Ctrl+Y]" aria-label="Redo" disabled>
+            <svg viewBox="0 0 24 24"><path d="M18.4,10.6C16.55,9 14.15,8 11.5,8C6.85,8 2.92,11.03 1.54,15.22L3.9,16C4.95,12.81 7.95,10.5 11.5,10.5C13.45,10.5 15.23,11.22 16.62,12.38L13,16H22V7L18.4,10.6Z" /></svg>
+          </button>
+        </div>
+
+        <!-- Group 4: Clipboard & Delete -->
+        <div class="toolbar-group">
+          <button class="icon-btn" id="btn-cut" data-tooltip="Cut [Ctrl+X]" aria-label="Cut" disabled>
+            <svg viewBox="0 0 24 24"><path d="M19,3L13,9L15,11L22,4V3M12,12.5A0.5,0.5 0 0,1 11.5,12A0.5,0.5 0 0,1 12,11.5A0.5,0.5 0 0,1 12.5,12A0.5,0.5 0 0,1 12,12.5M6,20A2,2 0 0,1 4,18C4,16.89 4.9,16 6,16A2,2 0 0,1 8,18C8,19.11 7.1,20 6,20M6,8A2,2 0 0,1 4,6C4,4.89 4.9,4 6,4A2,2 0 0,1 8,6C8,7.11 7.1,8 6,8M9.64,7.64C9.87,7.14 10,6.59 10,6A4,4 0 0,0 6,2A4,4 0 0,0 2,6A4,4 0 0,0 6,10C6.59,10 7.14,9.87 7.64,9.64L10,12L7.64,14.36C7.14,14.13 6.59,14 6,14A4,4 0 0,0 2,18A4,4 0 0,0 6,22A4,4 0 0,0 10,18C10,17.41 9.87,16.86 9.64,16.36L12,14L19,21H22V20L9.64,7.64Z" /></svg>
+          </button>
+          <button class="icon-btn" id="btn-copy" data-tooltip="Copy [Ctrl+C]" aria-label="Copy" disabled>
+            <svg viewBox="0 0 24 24"><path d="M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z" /></svg>
+          </button>
+          <button class="icon-btn" id="btn-paste" data-tooltip="Paste [Ctrl+V]" aria-label="Paste" disabled>
+            <svg viewBox="0 0 24 24"><path d="M19,20H5V4H7V7H17V4H19M12,2A1,1 0 0,1 13,3A1,1 0 0,1 12,4A1,1 0 0,1 11,3A1,1 0 0,1 12,2M19,2H14.82C14.4,0.84 13.3,0 12,0C10.7,0 9.6,0.84 9.18,2H5A2,2 0 0,0 3,4V20A2,2 0 0,0 5,22H19A2,2 0 0,0 21,20V4A2,2 0 0,0 19,2Z" /></svg>
+          </button>
+          <button class="icon-btn" id="btn-delete" data-tooltip="Delete object [Del]" aria-label="Delete object" disabled>
+            <svg viewBox="0 0 24 24"><path d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z" /></svg>
+          </button>
+        </div>
+
+        <!-- Group 5: Zoom -->
+        <div class="toolbar-group">
+          <button class="icon-btn" id="btn-zoom-out" data-tooltip="Zoom out" aria-label="Zoom out">
+            <svg viewBox="0 0 24 24"><path d="M15.5,14H14.71L14.43,13.73C15.41,12.59 16,11.11 16,9.5A6.5,6.5 0 0,0 9.5,3A6.5,6.5 0 0,0 3,9.5A6.5,6.5 0 0,0 9.5,16C11.11,16 12.59,15.41 13.73,14.43L14,14.71V15.5L19,20.5L20.5,19L15.5,14M9.5,14C7,14 5,12 5,9.5C5,7 7,5 9.5,5C12,5 14,7 14,9.5C14,12 12,14 9.5,14M7,9H12V10H7V9Z" /></svg>
+          </button>
+          <button class="zoom-level-btn" id="btn-zoom-reset" data-tooltip="Reset zoom to 100% & center" aria-label="Zoom level">100%</button>
+          <button class="icon-btn" id="btn-zoom-in" data-tooltip="Zoom in" aria-label="Zoom in">
+            <svg viewBox="0 0 24 24"><path d="M15.5,14H14.71L14.43,13.73C15.41,12.59 16,11.11 16,9.5A6.5,6.5 0 0,0 9.5,3A6.5,6.5 0 0,0 3,9.5A6.5,6.5 0 0,0 9.5,16C11.11,16 12.59,15.41 13.73,14.43L14,14.71V15.5L19,20.5L20.5,19L15.5,14M9.5,14C7,14 5,12 5,9.5C5,7 7,5 9.5,5C12,5 14,7 14,9.5C14,12 12,14 9.5,14M12,10H10V12H9V10H7V9H9V7H10V9H12V10Z" /></svg>
+          </button>
+        </div>
+
+        <!-- Group 6: Grid Toggle & Tutorial -->
+        <div class="toolbar-group toolbar-group-last">
+          <button class="icon-btn active-toggle" id="btn-grid" data-tooltip="Toggle grid" aria-label="Toggle grid">
+            <svg viewBox="0 0 24 24"><path d="M10,4V8H14V4H10M16,4V8H20V4H16M16,10V14H20V10H16M16,16V20H20V16H16M14,20V16H10V20H14M8,20V16H4V20H8M8,14V10H4V14H8M8,8V4H4V8H8M10,14H14V10H10V14M4,2H20A2,2 0 0,1 22,4V20A2,2 0 0,1 20,22H4C2.92,22 2,21.1 2,20V4A2,2 0 0,1 4,2Z" /></svg>
+          </button>
+          <a class="icon-btn" id="btn-tutorial" href="tutorial.html" data-tooltip="Tutorial & User Guide" aria-label="Tutorial & User Guide">
+            <svg viewBox="0 0 24 24"><path d="M11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z" /></svg>
+          </a>
+        </div>
+      </div>
+
+      <!-- Mobile/Tablet Properties Drawer Toggle -->
+      <button class="icon-btn mobile-props-toggle" id="btn-toggle-properties" data-tooltip="Properties panel" aria-label="Toggle properties panel">
+        <svg viewBox="0 0 24 24"><path d="M3,17V19H9V17H3M3,5V7H13V5H3M13,21V19H21V17H13V15H11V21H13M7,9V11H3V13H7V15H9V9H7M21,13V11H11V13H21M15,9H17V7H21V5H17V3H15V9Z" /></svg>
+      </button>
+    </header>
+
+    <!-- Main Content Row -->
+    <main class="app-main">
+      <!-- Left/Center Full-Screen Infinite Workspace -->
+      <section class="app-canvas-area">
+        <div class="app-canvas" id="canvas-container">
+          <svg id="plan-svg" class="plan-svg" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <pattern id="smallGrid" width="10" height="10" patternUnits="userSpaceOnUse">
+                <path d="M 10 0 L 0 0 0 10" fill="none" stroke="#e5e7eb" stroke-width="0.6" />
+              </pattern>
+              <pattern id="grid" width="100" height="100" patternUnits="userSpaceOnUse">
+                <rect width="100" height="100" fill="url(#smallGrid)" />
+                <path d="M 100 0 L 0 0 0 100" fill="none" stroke="#cbd5e1" stroke-width="1" />
+              </pattern>
+            </defs>
+
+            <!-- Infinite workspace background + dynamic grid -->
+            <rect id="infinite-bg" x="0" y="0" width="100%" height="100%" fill="#fcfcfc" />
+            <rect id="infinite-grid" x="0" y="0" width="100%" height="100%" fill="url(#grid)" />
+
+            <!-- Pan & Zoom Transform Group -->
+            <g id="viewport-group">
+              <image id="background-image-el" x="0" y="0" visibility="hidden" preserveAspectRatio="xMidYMid meet" />
+              <g id="zones-layer"></g>
+              <g id="overlay-layer"></g>
+            </g>
+          </svg>
+        </div>
+
+        <!-- Bottom Status Bar -->
+        <footer class="app-status-bar" id="status-bar">
+          <span class="status-hints" id="status-hints"></span>
+        </footer>
+      </section>
+
+      <!-- Mobile/Tablet Drawer Backdrop -->
+      <div class="drawer-backdrop hidden" id="drawer-backdrop"></div>
+
+      <!-- Right Properties / Inspector Panel -->
+      <aside class="app-properties" id="properties-panel">
+        <div class="drawer-header">
+          <span class="drawer-header-title">Properties</span>
+          <button type="button" class="drawer-close-btn" id="btn-close-properties" aria-label="Close properties">&times;</button>
+        </div>
+        <!-- Persistent Zones Section -->
+        <div class="inspector-section" id="zones-section">
+          <div class="section-header">
+            <div class="section-title-wrap">
+              <span class="section-title">Zones</span>
+              <span class="help-badge" data-help="Zones represent different parts of your venue and are shown on the tickets. You can use them for different levels (ground floor, top floor) or for different areas (Block A, left side, …)."><i class="bi bi-info-circle"></i></span>
+            </div>
+            <button class="small-icon-btn" id="btn-add-zone" title="Create a new zone" aria-label="Create a new zone">
+              <svg viewBox="0 0 24 24"><path d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z" /></svg>
+            </button>
+          </div>
+          <div class="zones-list" id="zones-list"></div>
+        </div>
+
+        <hr class="inspector-divider" />
+
+        <!-- Context-Sensitive Toolbox -->
+        <div class="c-toolbox" id="toolbox-content"></div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Hidden file inputs -->
+  <input type="file" id="file-load-json" accept=".json,application/json" hidden />
+  <input type="file" id="file-load-bg" accept="image/*" hidden />
+
+  <!-- Modal Backdrop & Container -->
+  <div class="modal-backdrop hidden" id="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card" id="modal-card">
+      <button class="modal-close-btn" id="modal-close" aria-label="Close modal">&times;</button>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Tooltip element -->
+  <div class="floating-tooltip hidden" id="floating-tooltip"></div>
+
+  <!-- Dedicated Print / PDF Export Sheet -->
+  <div id="print-sheet" class="print-sheet"></div>
+
+  <!-- Scripts (non-module so file:// and http:// both work cleanly) -->
+  <script defer src="src/state.js"></script>
+  <script defer src="src/numbering.js"></script>
+  <script defer src="src/validation.js"></script>
+  <script defer src="src/canvas.js"></script>
+  <script defer src="src/inspector.js"></script>
+  <script defer src="src/modals.js"></script>
+  <script defer src="src/export.js"></script>
+  <script defer src="src/app.js"></script>
+  <script defer src="src/showishere.js"></script>
+</body>
+</html>

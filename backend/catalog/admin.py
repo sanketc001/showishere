@@ -8,8 +8,8 @@ from orders.models import Notification
 
 from .models import (
     Artist, CancellationRequest, Category, City, Discount, Event, EventReport, EventSlot, EventType, FormQuestion,
-    GuideOption, GuideQuestion, Interest, NewsletterSubscriber, Organizer, OrganizerQuery, PartnerRequest, SubCategory,
-    TicketType,
+    GuideOption, GuideQuestion, Interest, NewsletterSubscriber, Organizer, OrganizerQuery, PartnerRequest, SeatMapTemplate,
+    SubCategory, TicketType,
 )
 
 
@@ -271,19 +271,19 @@ class DiscountInline(admin.TabularInline):
 
 @admin.register(Event)
 class EventAdmin(admin.ModelAdmin):
-    list_display = ("banner_preview", "title", "organizer", "city", "subcategory", "first_date", "status", "is_promoted", "is_featured", "sold_display", "views")
+    list_display = ("banner_preview", "title", "organizer", "city", "subcategory", "first_date", "status", "is_promoted", "is_featured", "sold_display", "views", "public_page")
     list_display_links = ("banner_preview", "title")
     list_filter = ("status", "is_promoted", "is_featured", "city", "category", "subcategory__section", "setting", "is_free")
     list_editable = ("is_promoted", "is_featured")
     search_fields = ("title", "venue_name", "organizer__name", "slug")
     autocomplete_fields = () if settings.BROWSER_RUNTIME else ("organizer", "artists")
     filter_horizontal = ("artists",) if settings.BROWSER_RUNTIME else ()
-    readonly_fields = ("views", "created_at", "updated_at", "submitted_at", "published_at", "guide_display", "pending_display", "changes_submitted_at")
+    readonly_fields = ("views", "created_at", "updated_at", "submitted_at", "published_at", "guide_display", "pending_display", "changes_submitted_at", "public_page")
     inlines = [SlotInline, TicketTypeInline, DiscountInline]
     actions = ["approve", "reject", "approve_changes", "discard_changes", "mark_completed", "promote", "unpromote"]
     date_hierarchy = "created_at"
     fieldsets = (
-        (None, {"fields": ("organizer", "title", "slug", "status", "rejection_reason", "is_promoted", "is_featured", "is_paused"),
+        (None, {"fields": ("organizer", "title", "slug", "public_page", "status", "rejection_reason", "is_promoted", "is_featured", "is_paused"),
                 "description": "Write the reason in 'Rejection reason' before using the Reject action – it is emailed to the organizer."}),
         ("Changes awaiting approval (live event)", {"fields": ("pending_display", "changes_submitted_at"),
                                                     "description": "Use the action 'Approve pending changes' to publish them."}),
@@ -294,6 +294,11 @@ class EventAdmin(admin.ModelAdmin):
         ("Contact", {"fields": ("contact_name", "contact_email", "contact_phone")}),
         ("Stats", {"fields": ("views", "created_at", "updated_at", "submitted_at", "published_at")}),
     )
+
+    @admin.display(description="Public page")
+    def public_page(self, obj):
+        # A plain site link: the admin shell opens it as a page of the site (not inside the admin).
+        return format_html('<a href="/event/{}" class="sih-site-link">Open event page</a>', obj.slug) if obj.slug else "—"
 
     @admin.display(description="Event guide")
     def guide_display(self, obj):
@@ -515,3 +520,16 @@ class PartnerRequestAdmin(admin.ModelAdmin):
     list_display = ("name", "kind", "email", "phone", "created_at")
     list_filter = ("kind",)
     search_fields = ("name", "email")
+
+
+@admin.register(SeatMapTemplate)
+class SeatMapTemplateAdmin(admin.ModelAdmin):
+    list_display = ("name", "venue_name", "city", "seats", "is_active", "sort_order")
+    list_editable = ("is_active", "sort_order")
+    list_filter = ("is_active", "city")
+    search_fields = ("name", "venue_name")
+    fields = ("name", "venue_name", "city", "layout", "is_active", "sort_order")
+
+    @admin.display(description="Seats")
+    def seats(self, obj):
+        return obj.seat_count()

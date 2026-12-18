@@ -26,6 +26,13 @@ export type OrgTicketType = {
   id: number; slot: number | null; name: string; seats_label: string; description: string; price: string; quantity: number; max_per_order: number
   sale_start: string | null; sale_end: string | null; eb_price: string | null; eb_quantity: number; eb_start: string | null
   eb_end: string | null; is_paused: boolean; sort_order: number; sold: number; available: number
+  /** Regular vs early-bird stock: the EB quantity is taken out of the total while the offer runs and the unsold part goes back after. */
+  inventory?: TicketInventory
+}
+
+export type TicketInventory = {
+  regular_quantity: number; regular_sold: number; regular_available: number
+  eb_quantity: number; eb_sold: number; eb_available: number; eb_active: boolean; eb_returned: number
 }
 
 export type OrgEventStart = { date: string; time: string; end_time: string | null; last_date: string } | null

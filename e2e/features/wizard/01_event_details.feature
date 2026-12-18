@@ -2,7 +2,8 @@
 Feature: Create event wizard – step 1, Event Details
   An approved organizer starts a new event. The first step asks for the title (max 50
   characters), category -> sub-category -> event type, up to 3 languages, the format and
-  a banner. The next step stays locked until the required fields are filled.
+  a banner. The next step stays locked until the required fields are filled. The step tabs
+  only show progress: they are locked, and the organizer moves with Back and the next-step button.
 
   Background:
     Given I am logged in as the approved organizer
@@ -56,3 +57,14 @@ Feature: Create event wizard – step 1, Event Details
     Then the wizard should be on the "Artist & Content" step
     And the address should contain "/organizer/events/"
     And the address should contain "/edit"
+
+  Scenario: Step tabs are locked – Back and the next-step button move between steps
+    When I fill the event details for "E2E Locked Tabs"
+    And I continue to the next wizard step
+    Then the wizard should be on the "Artist & Content" step
+    And every wizard step tab should be locked
+    And the wizard step tab "Event Details" should be marked as done
+    When I try to click the wizard step tab "Event Details"
+    Then the wizard should be on the "Artist & Content" step
+    When I go back one wizard step
+    Then the wizard should be on the "Event Details" step

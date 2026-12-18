@@ -1,0 +1,184 @@
+import { useMemo, useRef, useState } from 'react'
+
+/* Plan JSON as saved by the seat map editor (public/seat-editor). */
+type Pt = { x: number; y: number }
+type Seat = { id: string; seat_number: string; position: Pt; size?: number; border_radius?: number; category?: string }
+type Row = { id: string; position?: Pt; row_number?: string; row_label?: string; row_number_position?: string; seats?: Seat[] }
+type Area = {
+  id: string; shape: string; position?: Pt; rotation?: number; color?: string; border_color?: string; text?: string
+  text_size?: number; text_color?: string; text_position?: Pt
+  rectangle?: { width: number; height: number }; stage?: { width: number; height: number; curve_depth?: number }
+  circle?: { radius: number }; ellipse?: { radius: Pt }; polygon?: { points: Pt[] }
+}
+type Zone = { id: string; name?: string; position?: Pt; rows?: Row[]; areas?: Area[] }
+type Category = { name: string; color: string; price?: string | number; note?: string }
+export type SeatPlan = { name?: string; venue_name?: string; categories?: Category[]; zones?: Zone[] }
+
+const WHEELCHAIR = '#003F87'
+const RESERVED = '#E9E9E9'
+
+export function isSeatPlan(v: unknown): v is SeatPlan {
+  return !!v && typeof v === 'object' && Array.isArray((v as SeatPlan).zones)
+}
+
+export function seatCount(plan: SeatPlan) {
+  let n = 0
+  plan.zones?.forEach((z) => z.rows?.forEach((r) => r.seats?.forEach((s) => { if (s.category !== 'Reserved') n++ })))
+  return n
+}
+
+function areaBounds(a: Area) {
+  const px = a.position?.x || 0
+  const py = a.position?.y || 0
+  if (a.shape === 'rectangle' || a.shape === 'stage') {
+    const w = (a.shape === 'stage' ? a.stage?.width : a.rectangle?.width) ?? (a.shape === 'stage' ? 240 : 100)
+    const h = (a.shape === 'stage' ? a.stage?.height : a.rectangle?.height) ?? 60
+    return { minX: px, minY: py, maxX: px + w, maxY: py + h, cx: px + w / 2, cy: py + h / 2 }
+  }
+  if (a.shape === 'circle') { const r = a.circle?.radius ?? 50; return { minX: px - r, minY: py - r, maxX: px + r, maxY: py + r, cx: px, cy: py } }
+  if (a.shape === 'ellipse') {
+    const rx = a.ellipse?.radius?.x ?? 70, ry = a.ellipse?.radius?.y ?? 45
+    return { minX: px - rx, minY: py - ry, maxX: px + rx, maxY: py + ry, cx: px, cy: py }
+  }
+  if (a.shape === 'polygon' && a.polygon?.points?.length) {
+    const xs = a.polygon.points.map((p) => px + p.x), ys = a.polygon.points.map((p) => py + p.y)
+    const b = { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) }
+    return { ...b, cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2 }
+  }
+  const ts = a.text_size || 16, w = Math.max(24, (a.text || 'Text').length * ts * 0.62)
+  return { minX: px - w / 2, minY: py - ts * 0.6, maxX: px + w / 2, maxY: py + ts * 0.6, cx: px, cy: py }
+}
+
+function stagePath(px: number, py: number, w: number, h: number, cd?: number) {
+  const c = cd != null ? Math.max(0, Math.min(h - 2, cd)) : Math.round(h * 0.68)
+  const side = h - c
+  return `M ${px} ${py} H ${px + w} V ${py + side} Q ${px + w / 2} ${py + side + 2 * c} ${px} ${py + side} Z`
+}
+
+function AreaShape({ a }: { a: Area }) {
+  const b = areaBounds(a)
+  const px = a.position?.x || 0, py = a.position?.y || 0
+  const paint = { fill: a.color || '#cccccc', stroke: a.border_color || '#000000', strokeWidth: 1.5 }
+  let shape = null
+  if (a.shape === 'rectangle') shape = <rect x={px} y={py} width={a.rectangle?.width ?? 100} height={a.rectangle?.height ?? 60} {...paint} />
+  else if (a.shape === 'stage') shape = <path d={stagePath(px, py, a.stage?.width ?? 240, a.stage?.height ?? 60, a.stage?.curve_depth)} {...paint} strokeLinejoin="round" />
+  else if (a.shape === 'circle') shape = <circle cx={px} cy={py} r={a.circle?.radius ?? 50} {...paint} />
+  else if (a.shape === 'ellipse') shape = <ellipse cx={px} cy={py} rx={a.ellipse?.radius?.x ?? 70} ry={a.ellipse?.radius?.y ?? 45} {...paint} />
+  else if (a.shape === 'polygon') shape = <polygon points={(a.polygon?.points || []).map((p) => `${px + p.x},${py + p.y}`).join(' ')} {...paint} />
+  const tx = a.shape === 'text' ? px : b.cx + (a.text_position?.x || 0)
+  const ty = a.shape === 'text' ? py : b.cy + (a.text_position?.y || 0)
+  return (
+    <g transform={a.rotation ? `rotate(${a.rotation} ${b.cx} ${b.cy})` : undefined}>
+      {shape}
+      {a.text && <text x={tx} y={ty} fontSize={a.text_size || 16} fill={a.text_color || '#333'} textAnchor="middle" dominantBaseline="central">{a.text}</text>}
+    </g>
+  )
+}
+
+type Hover = { x: number; y: number; text: string }
+
+/**
+ * Read-only seat map, as attendees see it on the event page. Pointing at a seat shows its row,
+ * number and category; seats can't be selected.
+ */
+export default function SeatMapView({ plan, prices, className = '' }: { plan: SeatPlan; prices?: Record<string, string>; className?: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [hover, setHover] = useState<Hover | null>(null)
+  const cats = useMemo(() => Object.fromEntries((plan.categories || []).map((c) => [c.name, c])), [plan])
+  const viewBox = useMemo(() => {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    const add = (x1: number, y1: number, x2: number, y2: number) => { minX = Math.min(minX, x1); minY = Math.min(minY, y1); maxX = Math.max(maxX, x2); maxY = Math.max(maxY, y2) }
+    plan.zones?.forEach((z) => {
+      const zx = z.position?.x || 0, zy = z.position?.y || 0
+      z.areas?.forEach((a) => { const b = areaBounds(a); add(zx + b.minX, zy + b.minY, zx + b.maxX, zy + b.maxY) })
+      z.rows?.forEach((r) => r.seats?.forEach((s) => {
+        const h = (s.size || 20) / 2, x = zx + (r.position?.x || 0) + s.position.x, y = zy + (r.position?.y || 0) + s.position.y
+        add(x - h - 24, y - h, x + h + 24, y + h)
+      }))
+    })
+    if (minX === Infinity) return '0 0 400 200'
+    const pad = 20
+    return `${minX - pad} ${minY - pad} ${maxX - minX + pad * 2} ${maxY - minY + pad * 2}`
+  }, [plan])
+  const used = useMemo(() => {
+    const counts: Record<string, number> = {}
+    plan.zones?.forEach((z) => z.rows?.forEach((r) => r.seats?.forEach((s) => { const k = s.category || ''; counts[k] = (counts[k] || 0) + 1 })))
+    return counts
+  }, [plan])
+
+  const show = (e: React.MouseEvent, text: string) => {
+    const r = box.current?.getBoundingClientRect()
+    if (r) setHover({ x: e.clientX - r.left, y: e.clientY - r.top, text })
+  }
+  const price = (cat?: string) => {
+    if (!cat) return ''
+    const p = prices?.[cat] ?? cats[cat]?.price
+    return p !== undefined && p !== '' && p !== null ? ` · ₹${Number(p).toLocaleString('en-IN')}` : ''
+  }
+
+  return (
+    <div className={className} data-testid="seat-map">
+      <div ref={box} className="relative overflow-hidden rounded-lg border border-gray-200 bg-white" onMouseLeave={() => setHover(null)}>
+        <svg viewBox={viewBox} className="block h-auto max-h-[60vh] w-full" role="img" aria-label={`Seat map${plan.venue_name ? ` of ${plan.venue_name}` : ''}`}>
+          {plan.zones?.map((z) => (
+            <g key={z.id} transform={`translate(${z.position?.x || 0}, ${z.position?.y || 0})`}>
+              {z.areas?.map((a) => <AreaShape key={a.id} a={a} />)}
+              {z.rows?.map((r) => {
+                const seats = r.seats || []
+                const rowName = r.row_label || r.row_number || ''
+                const first = seats[0], last = seats[seats.length - 1]
+                const labels = r.row_number_position !== 'none' && first
+                return (
+                  <g key={r.id} transform={`translate(${r.position?.x || 0}, ${r.position?.y || 0})`}>
+                    {labels && (r.row_number_position === 'both' || r.row_number_position === 'start' || !r.row_number_position) && (
+                      <text x={first.position.x - (first.size || 20) / 2 - 12} y={first.position.y} fontSize={12} fill="#6b7280" textAnchor="middle" dominantBaseline="central">{r.row_number}</text>
+                    )}
+                    {labels && (r.row_number_position === 'both' || r.row_number_position === 'end' || !r.row_number_position) && (
+                      <text x={last.position.x + (last.size || 20) / 2 + 12} y={last.position.y} fontSize={12} fill="#6b7280" textAnchor="middle" dominantBaseline="central">{r.row_number}</text>
+                    )}
+                    {seats.map((s) => {
+                      const size = s.size || 20
+                      const br = Math.min(s.border_radius ?? 5, size / 2)
+                      const reserved = s.category === 'Reserved'
+                      const wheel = s.category === 'Wheelchair'
+                      const color = wheel ? WHEELCHAIR : reserved ? '#b5b5b5' : cats[s.category || '']?.color || '#111827'
+                      const label = `Row ${rowName} · Seat ${s.seat_number}${s.category ? ` · ${s.category}` : ''}${reserved ? '' : price(s.category)}`
+                      return (
+                        <g key={s.id} transform={`translate(${s.position.x}, ${s.position.y})`} data-seat={label}
+                          onMouseEnter={(e) => show(e, label)} onMouseMove={(e) => show(e, label)} style={{ cursor: 'default' }}>
+                          <title>{label}</title>
+                          <rect x={-size / 2} y={-size / 2} width={size} height={size} rx={br} ry={br} fill={reserved ? RESERVED : '#fff'} stroke={color} strokeWidth={1} />
+                          {wheel ? (
+                            <g transform={`translate(${-size / 2}, ${-size / 2}) scale(${size / 24})`} pointerEvents="none">
+                              <circle cx={9.2} cy={4.4} r={2} fill={WHEELCHAIR} />
+                              <path d="M 8.6 6.8 L 8.6 13.8 L 14.6 13.8 L 17.4 19.6 L 20.2 18.3" fill="none" stroke={WHEELCHAIR} strokeWidth={2.1} />
+                              <path d="M 7.15 11.16 A 4.9 4.9 0 1 0 14.04 17.47" fill="none" stroke={WHEELCHAIR} strokeWidth={2.1} />
+                            </g>
+                          ) : (
+                            <text y={0} dy=".34em" textAnchor="middle" fontSize={Math.max(8, Math.min(13, Math.round(size * 0.48)))} fill={reserved ? '#737373' : '#374151'} pointerEvents="none">{s.seat_number}</text>
+                          )}
+                        </g>
+                      )
+                    })}
+                  </g>
+                )
+              })}
+            </g>
+          ))}
+        </svg>
+        {hover && (
+          <div role="tooltip" className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-gray-900 px-2.5 py-1 text-xs text-white shadow-lg"
+            style={{ left: hover.x, top: hover.y - 10 }}>{hover.text}</div>
+        )}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-gray-600">
+        {(plan.categories || []).filter((c) => used[c.name]).map((c) => (
+          <span key={c.name} className="flex items-center gap-1.5">
+            <span className="h-3 w-3 rounded-[3px] border-[1.5px]" style={{ borderColor: c.name === 'Wheelchair' ? WHEELCHAIR : c.color, background: c.name === 'Reserved' ? RESERVED : '#fff' }} />
+            {c.name}{c.name !== 'Reserved' ? price(c.name) : ''} <span className="text-gray-400">({used[c.name]})</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}

@@ -164,10 +164,46 @@ def slider_shows(app, title):
     raise AssertionError(f'"{title}" is not the slide on screen')
 
 
-@when(parsers.parse("I tap benefit dot {n:d}"))
-def tap_dot(app, n):
-    app.page.get_by_role("button", name=f"Show benefit {n}").click()
-    app.page.wait_for_timeout(700)
+@then("the benefit slider should have no logo and no dots")
+def slider_bare(app):
+    slider = app.page.get_by_test_id("benefit-slider")
+    expect(slider).to_be_visible()
+    expect(slider.locator("img")).to_have_count(0)
+    expect(slider.get_by_role("button")).to_have_count(0)
+
+
+@then("the benefits panel should not show a logo")
+def benefits_no_logo(app):
+    panel = app.page.get_by_test_id("benefits")
+    expect(panel).to_be_visible()
+    expect(panel.locator("img")).to_have_count(0)
+    expect(panel.get_by_role("link")).to_have_count(0)
+
+
+@then("the benefits panel should be centred in its half of the page")
+def benefits_centred(app):
+    panel = app.page.get_by_test_id("benefits")
+    outer = panel.bounding_box()
+    inner = panel.locator("> div").first.bounding_box()
+    assert outer and inner
+    left, right = inner["x"] - outer["x"], (outer["x"] + outer["width"]) - (inner["x"] + inner["width"])
+    top, bottom = inner["y"] - outer["y"], (outer["y"] + outer["height"]) - (inner["y"] + inner["height"])
+    assert abs(left - right) < 40, f"not centred horizontally: {left:.0f} vs {right:.0f}"
+    assert abs(top - bottom) < 40, f"not centred vertically: {top:.0f} vs {bottom:.0f}"
+
+
+@then("the logo above the login form should link to the home page")
+def form_logo_home(app):
+    link = app.page.get_by_role("link", name="ShowIsHere home").filter(visible=True)
+    expect(link).to_have_count(1)
+    expect(link.locator("img, svg").first).to_be_visible()
+    href = link.get_attribute("href") or ""
+    assert href.endswith("/") and "organizer" not in href, f"logo links to {href!r}, not the home page"
+
+
+@then("the OTP entry should be shown")
+def otp_entry_shown(app):
+    expect(app.page.get_by_text("One-time password")).to_be_visible(timeout=10_000)
 
 
 @then("the support email should be shown")

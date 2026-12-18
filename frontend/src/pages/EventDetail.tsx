@@ -8,6 +8,7 @@ import {
 } from 'react-bootstrap-icons'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import EventCard from '../components/EventCard'
+import SeatMapView, { isSeatPlan } from '../components/SeatMapView'
 import Header from '../components/layout/Header'
 import { Avatar, ErrorState, Modal, PageLoader, Spinner } from '../components/ui'
 import { api, qs } from '../lib/api'
@@ -290,6 +291,11 @@ export default function EventDetail() {
             <button onClick={() => setModal('terms')} className="mt-6 flex w-full items-center justify-between rounded-lg border border-gray-300 px-4 py-3 text-[14px] md:mt-10 md:w-auto md:justify-start md:gap-2 md:border-0 md:p-0 md:text-[17px] md:font-medium">
               Terms &amp; Conditions <ChevronRight size={13} />
             </button>
+            {(ev.seat_map || isSeatPlan(ev.seat_map_layout)) && (
+              <button onClick={() => setModal('seat')} className="mt-3 flex w-full items-center justify-between rounded-lg border border-gray-300 px-4 py-3 text-[14px] md:hidden">
+                <span className="flex items-center gap-2"><Grid3x3Gap /> View Seat Map</span> <ChevronRight size={13} />
+              </button>
+            )}
 
             {hashtags.length > 0 && (
               <section className="mt-6 px-2 md:hidden">
@@ -324,7 +330,7 @@ export default function EventDetail() {
                   <button onClick={book} disabled={!bookable} className="mt-4 flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#2a3fd0] text-[13px] font-medium text-white hover:bg-[#1f2fa8] disabled:bg-gray-300">
                     <ReceiptCutoff /> {soldOut ? 'Sold Out' : ev.status !== 'live' ? 'Bookings closed' : ev.is_free ? 'Register' : 'Book Tickets'}
                   </button>
-                  {ev.seat_map && (
+                  {(ev.seat_map || isSeatPlan(ev.seat_map_layout)) && (
                     <button onClick={() => setModal('seat')} className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-md border border-[#2a3fd0]/50 text-[12.5px] text-[#2a3fd0] hover:bg-tint">
                       <Grid3x3Gap /> View Seat Map
                     </button>
@@ -393,9 +399,16 @@ export default function EventDetail() {
           {terms.map((t, i) => <li key={i}>{t}</li>)}
         </ol>
       </Modal>
-      <Modal open={modal === 'seat'} onClose={() => setModal(null)} title="Seat Map" className="max-w-2xl">
+      <Modal open={modal === 'seat'} onClose={() => setModal(null)} title="Seat Map" className="max-w-4xl">
         <div className="p-5">
-          {ev.seat_map && <img src={ev.seat_map} alt="Seat map" className="w-full rounded-lg" />}
+          {isSeatPlan(ev.seat_map_layout) ? (
+            <>
+              <SeatMapView plan={ev.seat_map_layout} prices={Object.fromEntries(ev.ticket_types.map((t) => [t.name, String(Number(t.regular_price || t.price))]))} />
+              <p className="mt-3 text-xs text-gray-500">
+                {ev.seat_mode === 'select' ? 'Point at a seat to see its row, number and category.' : 'General entry – seats are not reserved. Point at a seat to see its row, number and category.'}
+              </p>
+            </>
+          ) : ev.seat_map && <img src={ev.seat_map} alt="Seat map" className="w-full rounded-lg" />}
         </div>
       </Modal>
       <ContactModal ev={ev} open={modal === 'contact'} onClose={() => setModal(null)} />

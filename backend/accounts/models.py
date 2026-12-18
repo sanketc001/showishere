@@ -79,17 +79,19 @@ class OTP(models.Model):
 
     VALID_FOR = timedelta(minutes=1)
     RESEND_AFTER = 60  # seconds
-    MAX_ATTEMPTS = 3
+    # Wrong codes are never limited; sending is: MAX_SENDS codes, then a LOCKOUT wait.
+    MAX_SENDS = 3
     LOCKOUT = timedelta(minutes=15)
 
     @classmethod
     def locked_for(cls, target, purpose="login"):
-        """Seconds left on the lock after MAX_ATTEMPTS wrong codes (0 = not locked)."""
-        since = timezone.now() - cls.LOCKOUT
-        last = cls.objects.filter(target=target, purpose=purpose, attempts__gte=cls.MAX_ATTEMPTS, created_at__gte=since).first()
-        if not last:
+        """Seconds to wait before another code can be sent (0 = may send now).
+        After MAX_SENDS codes within LOCKOUT, sending pauses for LOCKOUT after the last one."""
+        now = timezone.now()
+        recent = list(cls.objects.filter(target=target, purpose=purpose, created_at__gt=now - cls.LOCKOUT).values_list("created_at", flat=True)[: cls.MAX_SENDS])
+        if len(recent) < cls.MAX_SENDS:
             return 0
-        return max(0, int((last.created_at + cls.LOCKOUT - timezone.now()).total_seconds()))
+        return max(0, int((recent[0] + cls.LOCKOUT - now).total_seconds()))
 
     @classmethod
     def issue(cls, target, purpose="login"):
@@ -99,8 +101,6 @@ class OTP(models.Model):
     @classmethod
     def validate_code(cls, target, code, purpose="login", consume=True):
         """Returns (ok, error message)."""
-        if cls.locked_for(target, purpose):
-            return False, "Too many wrong attempts. Please try again after 15 minutes."
         otp = cls.objects.filter(target=target, purpose=purpose, used=False).first()
         if not otp:
             return False, "Invalid or expired OTP."
@@ -108,13 +108,8 @@ class OTP(models.Model):
             return False, "This OTP has expired. Please request a new one."
         if otp.code != str(code).strip():
             otp.attempts += 1
-            if otp.attempts >= cls.MAX_ATTEMPTS:
-                otp.used = True
-            otp.save(update_fields=["attempts", "used"])
-            left = cls.MAX_ATTEMPTS - otp.attempts
-            if left <= 0:
-                return False, "Too many wrong attempts. Please try again after 15 minutes."
-            return False, f"Incorrect OTP. {left} attempt{'s' if left > 1 else ''} left."
+            otp.save(update_fields=["attempts"])
+            return False, "Incorrect OTP. Please try again."
         if consume:
             otp.used = True
             otp.save(update_fields=["used"])

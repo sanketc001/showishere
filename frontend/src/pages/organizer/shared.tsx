@@ -161,6 +161,14 @@ export function fileToPreview(f: File | null | undefined) {
 
 export const CHART_COLORS = ['#1a5ee8', '#7cb342', '#a033c9', '#c7b52b', '#22b8a6', '#f59e0b', '#ef4444', '#94a3b8']
 
+/** Chart tooltips: a solid card on top of everything (incl. the text in a donut's centre). */
+export const TOOLTIP_PROPS = {
+  wrapperStyle: { zIndex: 30, outline: 'none' },
+  contentStyle: { background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: 8, boxShadow: '0 6px 16px rgba(15,23,42,.14)', fontSize: 12, padding: '6px 10px' },
+  itemStyle: { color: '#111827' },
+  labelStyle: { color: '#6b7280' },
+} as const
+
 /**
  * What an organizer may do with an event, from its status:
  * - draft / rejected: everything editable, can be deleted (draft only)

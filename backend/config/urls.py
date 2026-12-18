@@ -16,6 +16,10 @@ admin.site.site_header = "ShowIsHere Admin"
 admin.site.site_title = "ShowIsHere Admin"
 admin.site.index_title = "Manage events, bookings, artists & organizers"
 
+from config.admin_home import install as install_admin_home  # noqa: E402
+
+install_admin_home(admin.site)
+
 
 def health(request):
     return JsonResponse({"status": "ok"})
@@ -73,6 +77,7 @@ org_urls = [
     path("tickets/<str:code>/transfer", org.ticket_transfer),
     path("tickets/<str:code>/message", org.ticket_message),
     path("artists", org.artists),
+    path("seatmap-templates", org.seatmap_templates),
     path("wallet", org.wallet),
     path("transactions", org.transactions),
     path("statement", org.statement),

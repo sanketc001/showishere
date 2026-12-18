@@ -1,13 +1,13 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { useState } from 'react'
-import { CalendarCheck, CaretDownFill, CaretUpFill, CurrencyRupee, PlusCircleFill, Search, TicketPerforated } from 'react-bootstrap-icons'
+import { useRef, useState } from 'react'
+import { CalendarCheck, CaretDownFill, CaretUpFill, ChevronLeft, ChevronRight, CurrencyRupee, PlusCircleFill, Search, TicketPerforated } from 'react-bootstrap-icons'
 import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { ErrorState, PageLoader, Pagination, StatusPill } from '../../components/ui'
 import { api, qs } from '../../lib/api'
 import { inr, initials, parseDate, time12 } from '../../lib/format'
-import { canCreateEvent, CHART_COLORS, Panel } from './shared'
+import { canCreateEvent, CHART_COLORS, Panel, TOOLTIP_PROPS } from './shared'
 import type { PageMeta } from './types'
 
 type Dash = {
@@ -103,6 +103,42 @@ function BuyersList() {
   )
 }
 
+/** Every active event as a card in a horizontal slider (three visible on a wide screen). */
+function ActiveEvents({ items }: { items: Dash['completion'] }) {
+  const track = useRef<HTMLDivElement>(null)
+  const scroll = (dir: number) => track.current?.scrollBy({ left: dir * track.current.clientWidth, behavior: 'smooth' })
+  if (!items.length) {
+    return <div className="flex items-center justify-center rounded-2xl border border-dashed border-gray-300 p-6 text-sm text-muted">Your live events will show progress here.</div>
+  }
+  return (
+    <section className="relative min-w-0" aria-label="Active events">
+      <div ref={track} data-testid="active-events" className="scrollbar-none flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-smooth">
+        {items.map((c, i) => (
+          <Link to={`/organizer/events/${c.id}`} key={c.id} data-event={c.title}
+            className={clsx('flex min-h-40 w-[calc((100%-2rem)/3)] min-w-[9.5rem] shrink-0 snap-start flex-col justify-end rounded-2xl p-4 transition hover:shadow-card', PASTEL[i % 3].bg)}>
+            <p className="line-clamp-1 text-xs text-gray-700">{c.title}</p>
+            <div className="mt-2 flex -space-x-2">
+              {c.buyers.slice(0, 4).map((b, j) => (
+                <span key={j} className="grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-white/80 text-[10px] font-semibold text-gray-700">{initials(b)}</span>
+              ))}
+              {c.buyer_count > 4 && <span className="grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-white text-[9px] text-gray-500">+{c.buyer_count - 4}</span>}
+            </div>
+            <div className="mt-4 flex justify-between text-[11px] text-gray-700"><span>Event Completion</span><span>{c.percent}%</span></div>
+            <div className="mt-1 h-1 rounded-full bg-white/70"><div className={clsx('h-full rounded-full', PASTEL[i % 3].bar)} style={{ width: `${c.percent}%` }} /></div>
+          </Link>
+        ))}
+      </div>
+      {items.length > 3 && (
+        <div className="mt-2 flex items-center justify-end gap-2 text-xs text-gray-500">
+          <span>{items.length} active events</span>
+          <button type="button" aria-label="Previous events" className="grid h-7 w-7 place-items-center rounded-full border border-gray-300 bg-white hover:bg-gray-50" onClick={() => scroll(-1)}><ChevronLeft size={12} /></button>
+          <button type="button" aria-label="Next events" className="grid h-7 w-7 place-items-center rounded-full border border-gray-300 bg-white hover:bg-gray-50" onClick={() => scroll(1)}><ChevronRight size={12} /></button>
+        </div>
+      )}
+    </section>
+  )
+}
+
 export default function Dashboard() {
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['org', 'dashboard'], queryFn: () => api<Dash>('/org/dashboard') })
   if (isLoading) return <PageLoader />
@@ -117,7 +153,7 @@ export default function Dashboard() {
   return (
     <div className="grid gap-6 xl:grid-cols-[1fr_250px]">
       <div className="min-w-0">
-        <div className="grid gap-4 md:grid-cols-[1.2fr_repeat(3,1fr)]">
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
           <div className="flex flex-col justify-center py-2">
             <h2 className="text-xl text-gray-900">Add Event</h2>
             <p className="mt-1 text-xs leading-relaxed text-gray-500">Create an event on ShowIsHere.<br />Give event attendees a better event experience.</p>
@@ -132,22 +168,7 @@ export default function Dashboard() {
             )}
             {!gate.ok && <p className="mt-1 text-[11px] text-gray-400">{gate.reason}</p>}
           </div>
-          {data.completion.length === 0 && (
-            <div className="col-span-3 flex items-center justify-center rounded-2xl border border-dashed border-gray-300 p-6 text-sm text-muted">Your live events will show progress here.</div>
-          )}
-          {data.completion.map((c, i) => (
-            <Link to={`/organizer/events/${c.id}`} key={c.id} className={clsx('flex min-h-40 flex-col justify-end rounded-2xl p-4 transition hover:-translate-y-0.5 hover:shadow-card', PASTEL[i % 3].bg)}>
-              <p className="line-clamp-1 text-xs text-gray-700">{c.title}</p>
-              <div className="mt-2 flex -space-x-2">
-                {c.buyers.slice(0, 4).map((b, j) => (
-                  <span key={j} className="grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-white/80 text-[10px] font-semibold text-gray-700">{initials(b)}</span>
-                ))}
-                {c.buyer_count > 4 && <span className="grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-white text-[9px] text-gray-500">+{c.buyer_count - 4}</span>}
-              </div>
-              <div className="mt-4 flex justify-between text-[11px] text-gray-700"><span>Event Completion</span><span>{c.percent}%</span></div>
-              <div className="mt-1 h-1 rounded-full bg-white/70"><div className={clsx('h-full rounded-full', PASTEL[i % 3].bar)} style={{ width: `${c.percent}%` }} /></div>
-            </Link>
-          ))}
+          <ActiveEvents items={data.completion} />
         </div>
 
         <div className="mt-6 grid gap-4 md:grid-cols-3">
@@ -164,7 +185,7 @@ export default function Dashboard() {
                   <Pie data={donutData} dataKey="value" innerRadius={62} outerRadius={92} paddingAngle={1} stroke="none">
                     {donutData.map((d, i) => <Cell key={i} fill={d.name === 'Available' ? '#e5e7eb' : CHART_COLORS[i % CHART_COLORS.length]} />)}
                   </Pie>
-                  <Tooltip formatter={(v) => [`${v} tickets`, '']} />
+                  <Tooltip {...TOOLTIP_PROPS} formatter={(v, n) => [`${v} tickets`, String(n)]} />
                 </PieChart>
               </ResponsiveContainer>
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
@@ -188,7 +209,7 @@ export default function Dashboard() {
                   <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="#eef0f4" />
                   <XAxis dataKey="day" tickLine={false} axisLine={false} fontSize={12} />
                   <YAxis tickLine={false} axisLine={false} fontSize={11} width={30} allowDecimals={false} />
-                  <Tooltip cursor={{ fill: '#f4f7fc' }} />
+                  <Tooltip {...TOOLTIP_PROPS} cursor={{ fill: '#f4f7fc' }} />
                   <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
                   {data.sales_by_day.types.map((t, i) => (
                     <Bar key={t} dataKey={t} fill={['#a033c9', '#b3a21f', '#1e2aa8'][i % 3]} radius={[4, 4, 0, 0]} maxBarSize={8} />

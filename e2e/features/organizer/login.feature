@@ -1,13 +1,17 @@
 @organizer
 Feature: Organizer login
   Organizers sign in with their mobile number and a one-time password (OTP).
-  An OTP is valid for 1 minute, can be resent after 60 seconds, and three wrong
-  codes lock the number for 15 minutes. After login the organizer lands on the
-  KYC form (new), their profile (KYC under review) or the dashboard (KYC verified).
+  An OTP is valid for 1 minute and can be resent after 60 seconds. Wrong codes are never
+  limited; sending is: after 3 OTPs the number has to wait 15 minutes for the next one.
+  After login the organizer lands on the KYC form (new), their profile (KYC under review)
+  or the dashboard (KYC verified).
 
   Scenario: Login page explains the benefits and only accepts a 10-digit number
     Given I am on the organizer login page
     Then the benefits panel should list all three benefits
+    And the benefits panel should not show a logo
+    And the benefits panel should be centred in its half of the page
+    And the logo above the login form should link to the home page
     And the support email should be shown
     And the "Send OTP" button should be disabled
     When I type "98765abc43" as my mobile number
@@ -18,12 +22,13 @@ Feature: Organizer login
     And the "Send OTP" button should be enabled
 
   @mobile
-  Scenario: Benefits slide by automatically on a phone
+  Scenario: Benefits slide by automatically on a phone, without a logo or dots
     Given I am on the organizer login page
     Then the benefit slider should show "Start Without the Stress"
     And the benefit slider should show "Go Live in Minutes"
-    When I tap benefit dot 3
-    Then the benefit slider should show "See Every Sale Details"
+    And the benefit slider should show "See Every Sale Details"
+    And the benefit slider should have no logo and no dots
+    And the logo above the login form should link to the home page
     And I should see "Send OTP"
     And the page should not scroll sideways
 
@@ -56,21 +61,31 @@ Feature: Organizer login
     Then I should be on "/organizer"
     And I should see "Your Wallet"
 
-  Scenario: Wrong OTPs count down the attempts and then lock the number for 15 minutes
+  Scenario: Wrong OTPs are not limited – the right code still works after several wrong ones
     Given I am on the organizer login page
     When I type a mobile number nobody has used
     And I click Send OTP
     And I enter "000001" as the login OTP
-    Then the login should fail with "Incorrect OTP. 2 attempts left."
+    Then the login should fail with "Incorrect OTP. Please try again."
     When I enter "000002" as the login OTP
-    Then the login should fail with "Incorrect OTP. 1 attempt left."
-    When I enter "000003" as the login OTP
-    Then the login should fail with "Too many wrong attempts. Please try again after 15 minutes."
+    And I enter "000003" as the login OTP
+    And I enter "000004" as the login OTP
+    Then the login should fail with "Incorrect OTP. Please try again."
     When I enter the login OTP I received
-    Then the login should fail with "Too many wrong attempts"
+    Then I should be on "/organizer/kyc"
+
+  Scenario: Only 3 OTPs can be sent, then the number waits 15 minutes
+    Given I am on the organizer login page
+    When I type a mobile number nobody has used
+    And I click Send OTP
+    And I click Back on the OTP screen
+    And I click Send OTP
+    And I click Back on the OTP screen
+    And I click Send OTP
+    Then the OTP entry should be shown
     When I click Back on the OTP screen
     And I click Send OTP
-    Then the login should fail with "Too many wrong attempts. Try again in 15 min."
+    Then the login should fail with "OTP can be sent only 3 times. Try again in 15 min."
 
   @slow
   Scenario: An OTP expires after one minute and a resent OTP works
@@ -85,7 +100,7 @@ Feature: Organizer login
     And I click Resend OTP
     Then the resend timer should show about 60 seconds
     When I enter the earlier login OTP
-    Then the login should fail with "Incorrect OTP. 2 attempts left."
+    Then the login should fail with "Incorrect OTP. Please try again."
     When I enter the login OTP I received
     Then I should be on "/organizer/kyc"
 

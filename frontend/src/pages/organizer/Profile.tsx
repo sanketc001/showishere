@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Download, ExclamationCircle, Eye, EyeSlash, FileEarmarkText, GearFill, PatchCheckFill, PersonLinesFill, ShieldCheck, XLg } from 'react-bootstrap-icons'
 import { Navigate } from 'react-router-dom'
+import DocPreview from '../../components/DocPreview'
 import { Avatar, ErrorState, PageLoader, Spinner } from '../../components/ui'
 import { api, download } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
@@ -122,6 +123,7 @@ function EditForm({ profile, onDone }: { profile: OrgProfile; onDone: () => void
 export default function Profile() {
   const { data: p, isLoading, error, refetch } = useOrgProfile()
   const [tab, setTab] = useState<Tab>('personal')
+  const [doc, setDoc] = useState<{ url: string; title: string } | null>(null)
   const [editing, setEditing] = useState(false)
   const [banner, setBanner] = useState(true)
   const toast = useToast()
@@ -201,10 +203,11 @@ export default function Profile() {
             </div>
             <h3 className="mb-3 mt-8 text-sm font-semibold">Documents</h3>
             <div className="flex flex-wrap gap-3">
-              {p.pan_document && <a href={p.pan_document} target="_blank" rel="noreferrer" className="btn-outline text-xs"><FileEarmarkText /> PAN card</a>}
-              {p.cheque_document && <a href={p.cheque_document} target="_blank" rel="noreferrer" className="btn-outline text-xs"><FileEarmarkText /> Cancelled cheque / passbook</a>}
+              {p.pan_document && <button type="button" onClick={() => setDoc({ url: p.pan_document, title: 'PAN card' })} className="btn-outline text-xs"><FileEarmarkText /> PAN card</button>}
+              {p.cheque_document && <button type="button" onClick={() => setDoc({ url: p.cheque_document, title: 'Cancelled cheque / passbook' })} className="btn-outline text-xs"><FileEarmarkText /> Cancelled cheque / passbook</button>}
               {p.signature && <button onClick={pdf} className="btn-outline text-xs"><Download /> Signed agreement (PDF)</button>}
             </div>
+            <DocPreview url={doc?.url || null} title={doc?.title || ''} onClose={() => setDoc(null)} />
             {p.agreement_signed_at && <p className="mt-3 text-[11px] text-gray-400">Agreement signed {new Date(p.agreement_signed_at).toLocaleString('en-GB')} from IP {p.agreement_ip}</p>}
           </div>
         )}

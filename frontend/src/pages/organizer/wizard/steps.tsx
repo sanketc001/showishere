@@ -5,6 +5,7 @@ import {
   ArrowCounterclockwise, BoxArrowUpRight, ChevronDown, ChevronUp, CloudArrowUp, FileEarmarkCode, GeoAlt, PencilFill, Plus,
   PlusLg, Search, Trash, XLg,
 } from 'react-bootstrap-icons'
+import SeatMapView, { isSeatPlan } from '../../../components/SeatMapView'
 import { Avatar, Modal, Spinner } from '../../../components/ui'
 import { api } from '../../../lib/api'
 import { useMeta } from '../../../lib/city'
@@ -13,6 +14,7 @@ import { useToast } from '../../../lib/toast'
 import type { Artist, AttendeeFormField, FormFieldType, GuideQuestion } from '../../../lib/types'
 import { useOrgProfile } from '../shared'
 import type { OrgEvent, OrgSlot, OrgTicketType } from '../types'
+import SeatEditor from './SeatEditor'
 
 export type FooterArgs = { valid: boolean; save: () => Promise<OrgEvent>; dirty?: boolean }
 export type StepProps = {
@@ -33,7 +35,6 @@ const FALLBACK_LANGS = ['Bengali', 'Hindi', 'English', 'Urdu', 'Tamil', 'Telugu'
 const FALLBACK_ROLES = ['Actor', 'Artist', 'Athlete', 'Author', 'Band', 'Choreographer', 'Coach', 'Comedian', 'Director', 'DJ',
   'Elocutionist', 'Exhibitor', 'Expert', 'Filmmaker', 'Guest', 'Guide', 'Instructor', 'Mentor', 'Musician', 'Performer', 'Poet',
   'RJ', 'Singer', 'Speaker', 'Trainer', 'Writer']
-export const SEAT_MAP_CREATOR = 'https://seats.pretix.eu/'
 
 export function StepTitle({ title, sub }: { title: string; sub?: string }) {
   return (
@@ -81,11 +82,11 @@ export function addDays(date: string, n: number) {
   const x = new Date(y, m - 1, d + n)
   return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`
 }
-function minutesBetween(date: string, start: string, endDate: string, end: string) {
-  if (!date || !start || !end) return 0
-  const a = new Date(`${date}T${start}`)
-  const b = new Date(`${endDate || date}T${end}`)
-  return Math.round((b.getTime() - a.getTime()) / 60000)
+/** Duration = end time − start time. The dates don't count (18–19 Dec, 16:00 → 19:00 is 3 hours). */
+export function timeDiff(start: string, end: string) {
+  if (!start || !end) return 0
+  const m = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
+  return m(end) - m(start)
 }
 export function durationLabel(mins: number) {
   if (mins <= 0) return '—'
@@ -450,7 +451,7 @@ function initSchedule(ev: OrgEvent | null): Schedule & { repeat: 'daily' | 'week
   })
   return {
     single: { date: first?.date || '', start: t5(first?.start_time), endDate: first?.end_date || first?.date || '', end: t5(first?.end_time) },
-    daily: { start: byDate[0]?.date || '', end: byDate[byDate.length - 1]?.date || '', times: byDate[0]?.times.length ? byDate[0].times : [{ start: '', end: '' }] },
+    daily: { start: byDate[0]?.date || '', end: first?.end_date || byDate[byDate.length - 1]?.date || '', times: byDate[0]?.times.length ? byDate[0].times : [{ start: '', end: '' }] },
     weekly: byDate.length ? byDate : [{ date: '', times: [{ start: '', end: '' }] }],
     repeat: ev?.repeat_mode === 'weekly' ? 'weekly' : 'daily',
   }
@@ -475,22 +476,25 @@ function TimeRows({ rows, onChange, disabled }: { rows: TimeRow[]; onChange: (r:
   )
 }
 
+/**
+ * Shows that get created:
+ * - single event: 1 show = the start date + one time slot (the end date doesn't add shows)
+ * - daily event: one show per time slot, all on the start date
+ * - weekly event: every date × its time slots
+ */
 function buildSlots(schedule: 'single' | 'recurring', repeat: 'daily' | 'weekly', s: Schedule): SlotOut[] | null {
   const okTime = (t: TimeRow) => !!t.start && !!t.end && t.end > t.start
   if (schedule === 'single') {
     const x = s.single
-    if (!x.date || !x.start || !x.end || !x.endDate || x.endDate < x.date) return null
-    if (minutesBetween(x.date, x.start, x.endDate, x.end) <= 0) return null
+    if (!x.date || !x.endDate || x.endDate < x.date || !okTime({ start: x.start, end: x.end })) return null
     return [{ date: x.date, start_time: x.start, end_date: x.endDate !== x.date ? x.endDate : null, end_time: x.end }]
   }
   if (repeat === 'daily') {
     const d = s.daily
     if (!d.start || !d.end || d.end < d.start || !d.times.every(okTime)) return null
-    const out: SlotOut[] = []
-    for (let day = d.start, n = 0; day <= d.end && n < 120; day = addDays(day, 1), n++) {
-      d.times.forEach((t) => out.push({ date: day, start_time: t.start, end_time: t.end }))
-    }
-    return out
+    const out = d.times.map((t) => ({ date: d.start, start_time: t.start, end_date: d.end !== d.start ? d.end : null, end_time: t.end }))
+    const keys = out.map((o) => o.start_time)
+    return new Set(keys).size === keys.length ? out : null
   }
   const first = s.weekly[0]?.date
   if (!first || !s.weekly.every((r) => r.date && r.date >= first && r.date <= addDays(first, 6) && r.times.every(okTime))) return null
@@ -521,9 +525,9 @@ export function StepVenue({ ev, onSaved, footer, editing = true, live = false }:
   const cityName = meta?.cities.find((c) => c.id === city)?.name || ''
   const mapQuery = [venue, address, cityName, pin].filter(Boolean).join(', ')
   const first = schedule === 'single' ? single : repeat === 'daily'
-    ? { date: daily.start, start: daily.times[0]?.start, endDate: daily.start, end: daily.times[0]?.end }
-    : { date: weekly[0]?.date, start: weekly[0]?.times[0]?.start, endDate: weekly[0]?.date, end: weekly[0]?.times[0]?.end }
-  const mins = minutesBetween(first.date || '', first.start || '', first.endDate || '', first.end || '')
+    ? { start: daily.times[0]?.start, end: daily.times[0]?.end }
+    : { start: weekly[0]?.times[0]?.start, end: weekly[0]?.times[0]?.end }
+  const mins = timeDiff(first.start || '', first.end || '')
   const save = async () => {
     if (!ev) throw new Error('Save event details first.')
     if (!slots) throw new Error('Please complete the date & time.')
@@ -554,7 +558,7 @@ export function StepVenue({ ev, onSaved, footer, editing = true, live = false }:
               ))}
             </div>
             <p className="mt-2 text-[11px] text-gray-500">
-              {repeat === 'daily' ? 'Every day between the start and end date, at each time slot below.' : 'Pick up to 7 dates from the first date onwards; each date can have several time slots.'}
+              {repeat === 'daily' ? 'One show per time slot below, on the start date.' : 'Pick up to 7 dates from the first date onwards; each date can have several time slots.'}
             </p>
           </div>
         )}
@@ -567,7 +571,10 @@ export function StepVenue({ ev, onSaved, footer, editing = true, live = false }:
               <label className="block"><span className="label">Start time <Req /></span><input type="time" className="input" value={single.start} onChange={(e) => { const v = e.target.value; setSingle((s) => ({ ...s, start: v })) }} /></label>
               <label className="block"><span className="label">End date <Req /></span><input type="date" className="input" min={single.date} value={single.endDate} onChange={(e) => { const v = e.target.value; setSingle((s) => ({ ...s, endDate: v })) }} /></label>
               <label className="block"><span className="label">End time <Req /></span><input type="time" className="input" value={single.end} onChange={(e) => { const v = e.target.value; setSingle((s) => ({ ...s, end: v })) }} /></label>
-              {single.date && single.start && single.end && mins <= 0 && <p className="col-span-full text-xs text-red-500">The end must be after the start.</p>}
+              {single.start && single.end && mins <= 0 && <p className="col-span-full text-xs text-red-500">End time must be after start time.</p>}
+              {single.date && single.endDate && single.endDate !== single.date && (
+                <p className="col-span-full text-[11px] text-gray-500">The duration is the end time minus the start time; the dates don't add to it. One show is created on the start date.</p>
+              )}
             </div>
           )}
           {schedule === 'recurring' && repeat === 'daily' && (
@@ -612,7 +619,11 @@ export function StepVenue({ ev, onSaved, footer, editing = true, live = false }:
               Duration : {durationLabel(mins)}{schedule === 'recurring' ? ' (first time slot)' : ''}
             </span>
           )}
-          {slots && schedule === 'recurring' && <p className="mt-2 text-[11px] text-gray-500">{slots.length} show{slots.length > 1 ? 's' : ''} will be created (each is one date + one time slot).</p>}
+          {slots && (
+            <p className="mt-2 text-[11px] text-gray-500" data-testid="shows-summary">
+              {slots.length} show{slots.length > 1 ? 's' : ''} will be created: {slots.map((x) => `${dateShort(x.date)} ${time12(x.start_time)}`).join(', ')}
+            </p>
+          )}
         </div>
 
         <div className="space-y-4">
@@ -687,12 +698,16 @@ export function TicketTypeModal({ open, onClose, eventId, slot, slots, initial, 
   const set = (k: keyof TTForm, v: string) => setF((x) => ({ ...x, [k]: v }))
   const qty = Number(f.quantity || 0)
   const ebQty = Number(f.eb_quantity || 0)
+  const frozen = live && !!f.id
+  // Every field is mandatory. (An older ticket without sale dates on a live event can still change its quantity.)
+  const needDates = !(frozen && !initial?.sale_start)
   const saleOk = !f.sale_start || !f.sale_end || f.sale_end > f.sale_start
+  const datesOk = !needDates || (!!f.sale_start && !!f.sale_end)
   const ebOk = !showEb || isFree || (f.eb_price !== '' && !!f.eb_start && !!f.eb_end && f.eb_end > f.eb_start && Number(f.eb_price) <= Number(f.price || 0) && ebQty > 0 && ebQty <= qty)
   const minQty = initial?.sold ?? 0
   const needsTarget = !initial && !copyAll && slots.length > 1 && !target
-  const valid = !!f.name.trim() && qty > 0 && qty >= minQty && (isFree || f.price !== '') && ebOk && saleOk && !needsTarget
-  const frozen = live && !!f.id
+  const valid = !!f.name.trim() && qty > 0 && qty >= minQty && (isFree || f.price !== '') && ebOk && saleOk && datesOk && !needsTarget
+  const missing = [!f.name.trim() && 'ticket name', !isFree && f.price === '' && 'price', !(qty > 0) && 'quantity', !datesOk && 'sale start and end'].filter(Boolean)
   const submit = async () => {
     setBusy(true)
     const eb = showEb && !isFree
@@ -730,8 +745,8 @@ export function TicketTypeModal({ open, onClose, eventId, slot, slots, initial, 
           <label className="block"><span className="label">Quantity <Req /></span><input className="input" inputMode="numeric" value={f.quantity} onChange={(e) => set('quantity', e.target.value.replace(/\D/g, ''))} />
             {minQty > 0 && qty < minQty && <span className="mt-1 block text-xs text-red-500">Can't be lower than tickets sold ({minQty}).</span>}
           </label>
-          <label className="block"><span className="label">Sale start</span><input type="datetime-local" className="input disabled:bg-gray-100" disabled={frozen} value={f.sale_start} onChange={(e) => set('sale_start', e.target.value)} /></label>
-          <label className="block"><span className="label">Sale end</span><input type="datetime-local" className="input" value={f.sale_end} onChange={(e) => set('sale_end', e.target.value)} /></label>
+          <label className="block"><span className="label">Sale start {needDates && <Req />}</span><input type="datetime-local" className="input disabled:bg-gray-100" disabled={frozen} value={f.sale_start} onChange={(e) => set('sale_start', e.target.value)} /></label>
+          <label className="block"><span className="label">Sale end {needDates && <Req />}</span><input type="datetime-local" className="input" value={f.sale_end} onChange={(e) => set('sale_end', e.target.value)} /></label>
           {!saleOk && <p className="col-span-full -mt-2 text-xs text-red-500">Sale end must be after the start.</p>}
         </div>
         {!isFree && (
@@ -739,10 +754,10 @@ export function TicketTypeModal({ open, onClose, eventId, slot, slots, initial, 
         )}
         {showEb && !isFree && (
           <div className="grid gap-4 rounded-lg bg-tint p-4 sm:grid-cols-2">
-            <label className="block"><span className="label">EB price (₹)</span><input className="input" inputMode="decimal" value={f.eb_price} onChange={(e) => set('eb_price', e.target.value.replace(/[^\d.]/g, ''))} /></label>
-            <label className="block"><span className="label">EB quantity</span><input className="input" inputMode="numeric" value={f.eb_quantity} onChange={(e) => set('eb_quantity', e.target.value.replace(/\D/g, ''))} /></label>
-            <label className="block"><span className="label">EB start</span><input type="datetime-local" className="input" value={f.eb_start} onChange={(e) => set('eb_start', e.target.value)} /></label>
-            <label className="block"><span className="label">EB end</span><input type="datetime-local" className="input" value={f.eb_end} onChange={(e) => set('eb_end', e.target.value)} /></label>
+            <label className="block"><span className="label">EB price (₹) <Req /></span><input className="input" inputMode="decimal" value={f.eb_price} onChange={(e) => set('eb_price', e.target.value.replace(/[^\d.]/g, ''))} /></label>
+            <label className="block"><span className="label">EB quantity <Req /></span><input className="input" inputMode="numeric" value={f.eb_quantity} onChange={(e) => set('eb_quantity', e.target.value.replace(/\D/g, ''))} /></label>
+            <label className="block"><span className="label">EB start <Req /></span><input type="datetime-local" className="input" value={f.eb_start} onChange={(e) => set('eb_start', e.target.value)} /></label>
+            <label className="block"><span className="label">EB end <Req /></span><input type="datetime-local" className="input" value={f.eb_end} onChange={(e) => set('eb_end', e.target.value)} /></label>
             <p className="col-span-full text-[11px] text-gray-600">
               EB quantity is deducted from the total{qty ? ` – ${Math.max(0, qty - ebQty)} regular + ${ebQty} early-bird of ${qty}` : ''}. After the EB end or once EB tickets sell out, the regular price applies automatically.
             </p>
@@ -755,6 +770,7 @@ export function TicketTypeModal({ open, onClose, eventId, slot, slots, initial, 
             <input type="checkbox" className="h-4 w-4" checked={copyAll} onChange={(e) => setCopyAll(e.target.checked)} />
           </label>
         )}
+        {missing.length > 0 && <p className="text-xs text-gray-500">All fields are mandatory – fill in the {missing.join(', ')}.</p>}
         <button className="btn-accent w-full" disabled={!valid || busy} onClick={submit}>{busy ? <Spinner className="h-4 w-4" /> : f.id ? 'Save changes' : 'Add ticket'}</button>
       </div>
     </Modal>
@@ -786,15 +802,26 @@ function SlotTickets({ title, collapsible, children }: { title: string; collapsi
 
 export function StepTickets({ ev, onSaved, footer, editing = true }: StepProps) {
   const [seatMode, setSeatMode] = useState<'general' | 'select'>(ev?.seat_mode || 'general')
-  const [seatMap, setSeatMap] = useState<File | null>(null)
   const [layout, setLayout] = useState<Record<string, unknown> | null>(null)
+  const [editor, setEditor] = useState(false)
   const [isFree, setIsFree] = useState(ev?.is_free || false)
   const [modal, setModal] = useState<{ open: boolean; tt: OrgTicketType | null; slot: OrgSlot | null }>({ open: false, tt: null, slot: null })
   const toast = useToast()
   const jsonRef = useRef<HTMLInputElement>(null)
-  const seatUrl = useMemo(() => (seatMap ? URL.createObjectURL(seatMap) : ev?.seat_map || ''), [seatMap, ev?.seat_map])
-  const hasLayout = !!layout || !!(ev?.seat_map_layout && Object.keys(ev.seat_map_layout).length)
+  const current = layout ?? (ev?.seat_map_layout && Object.keys(ev.seat_map_layout).length ? ev.seat_map_layout : null)
+  const plan = isSeatPlan(current) ? current : null
+  const hasLayout = !!current
+  const prices = useMemo(() => Object.fromEntries((ev?.ticket_types || []).map((t) => [t.name, String(Number(t.price))])), [ev?.ticket_types])
   const reload = async () => { if (ev) onSaved(await api<OrgEvent>(`/org/events/${ev.id}`)) }
+  // A seat map from the creator is saved straight away, so the preview below is what attendees will see.
+  const keepLayout = async (next: Record<string, unknown> | null, message: string) => {
+    if (!ev) return
+    try {
+      onSaved(await saveEvent(ev, { seat_mode: seatMode, seat_map_layout: next || {} }))
+      setLayout(null)
+      toast(message)
+    } catch (e) { toast((e as Error).message, 'error') }
+  }
   const remove = async (tt: OrgTicketType) => {
     if (!confirm(`Delete ticket “${tt.name}”?`)) return
     try { await api(`/org/ticket-types/${tt.id}`, { method: 'DELETE' }); toast('Ticket removed'); reload() } catch (e) { toast((e as Error).message, 'error') }
@@ -805,15 +832,15 @@ export function StepTickets({ ev, onSaved, footer, editing = true }: StepProps) 
   }
   const save = async () => {
     if (!ev) throw new Error('Save event details first.')
-    const r = await saveEvent(ev, { is_free: isFree, seat_mode: seatMode, ...(seatMap ? { seat_map: seatMap } : {}), ...(layout ? { seat_map_layout: layout } : {}) })
-    setSeatMap(null); setLayout(null)
+    const r = await saveEvent(ev, { is_free: isFree, seat_mode: seatMode, ...(layout ? { seat_map_layout: layout } : {}) })
+    setLayout(null)
     onSaved(r)
     return r
   }
   const groups = ev ? groupTickets(ev) : []
   const multi = (ev?.slots.length || 0) > 1
   const everySlotHasTickets = !!ev && (ev.ticket_types.some((t) => !t.slot) || ev.slots.every((s) => ev.ticket_types.some((t) => t.slot === s.id)))
-  const seatOk = seatMode === 'general' || !!seatUrl || hasLayout
+  const seatOk = seatMode === 'general' || hasLayout
   const table = (types: OrgTicketType[], slot: OrgSlot | null) => (
     <>
       <div className="overflow-x-auto rounded-lg border border-gray-200">
@@ -826,7 +853,7 @@ export function StepTickets({ ev, onSaved, footer, editing = true }: StepProps) 
                 <td className="px-3 py-3 text-xs text-gray-500">{fmtDT(t.sale_start)}</td>
                 <td className="px-3 py-3 text-xs text-gray-500">{fmtDT(t.sale_end)}</td>
                 <td className="px-3 py-3">{Number(t.price) ? inr(t.price) : 'Free'}</td>
-                <td className="px-3 py-3">{t.quantity}</td>
+                <td className="px-3 py-3">{t.eb_price && t.inventory ? <>{t.inventory.regular_quantity}<span className="block text-[10px] text-gray-400">of {t.quantity}</span></> : t.quantity}</td>
                 <td className="px-3 py-3 text-xs text-gray-500">{t.eb_price ? `${inr(t.eb_price)} × ${t.eb_quantity}` : '—'}</td>
                 <td className="px-3 py-3">{t.sold}</td>
                 <td className="px-3 py-3 text-right">
@@ -855,20 +882,34 @@ export function StepTickets({ ev, onSaved, footer, editing = true }: StepProps) 
             {([['general', 'General Entry'], ['select', 'Select Your Seat']] as const).map(([v, l]) => (
               <label key={v} className="flex items-center gap-2"><input type="radio" checked={seatMode === v} onChange={() => setSeatMode(v)} /> {l}</label>
             ))}
-            <a href={SEAT_MAP_CREATOR} target="_blank" rel="noreferrer" className="btn-accent ml-auto text-xs"><BoxArrowUpRight size={11} /> Open Seat Map Creator</a>
+            <button type="button" className="btn-accent ml-auto text-xs" disabled={!editing || !ev} onClick={() => setEditor(true)}>
+              <BoxArrowUpRight size={11} /> {hasLayout ? 'Edit seat map' : 'Open Seat Map Creator'}
+            </button>
           </div>
           <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
-            <ImageDrop label={seatMode === 'general' ? 'Seat map image (optional)' : 'Seat map image'} value={seatUrl} onFile={setSeatMap} disabled={!editing} />
+            <div>
+              <span className="label">Seat map preview {seatMode === 'select' && <Req />}</span>
+              {plan ? (
+                <SeatMapView plan={plan} prices={prices} />
+              ) : (
+                <div className="grid aspect-video place-items-center rounded-lg border-2 border-dashed border-gray-300 bg-gray-50 px-4 text-center text-xs text-gray-400" data-testid="seat-map-empty">
+                  {hasLayout ? 'Seat map file attached.' : 'Your seat map appears here, as attendees will see it, after you create it in the seat map creator.'}
+                </div>
+              )}
+            </div>
             <div className="space-y-3 self-center rounded-lg bg-tint p-4 text-xs text-gray-600">
               <p>{seatMode === 'general'
-                ? 'General entry (random seating). Optionally upload an image of your seat map as per your ticket categories, or design one in the seat map creator. Without one, "View Seat Map" is hidden on your event page.'
-                : 'Buyers pick their seat. Design the layout in the seat map creator, then upload its exported image or .json file here.'}</p>
+                ? 'General entry (random seating). Creating a seat map is optional. Attendees can see it and point at a seat for its details, but cannot pick a seat. Without one, "View Seat Map" is hidden on your event page.'
+                : 'Select your seat: a seat map is mandatory. Attendees will see the layout and choose their seats.'}</p>
               <button type="button" className="inline-flex items-center gap-1 font-medium text-accent hover:underline" onClick={() => jsonRef.current?.click()}><FileEarmarkCode /> {hasLayout ? 'Replace seat map file (.json)' : 'Upload seat map file (.json)'}</button>
               {hasLayout && <p className="text-[11px] text-green-700">Seat map file attached.</p>}
+              {hasLayout && editing && (
+                <button type="button" className="inline-flex items-center gap-1 text-[11px] text-red-500 hover:underline" onClick={() => (layout ? setLayout(null) : keepLayout(null, 'Seat map removed'))}><Trash size={11} /> Remove seat map</button>
+              )}
               <input ref={jsonRef} type="file" accept=".json,application/json" hidden onChange={(e) => { pickJson(e.target.files?.[0]); e.target.value = '' }} />
             </div>
           </div>
-          {!seatOk && <p className="mt-2 text-xs text-red-500">"Select Your Seat" needs a seat map – upload the image or file from the seat map creator.</p>}
+          {!seatOk && <p className="mt-2 text-xs text-red-500">"Select Your Seat" needs a seat map – create it in the seat map creator (or upload its .json file).</p>}
         </div>
         <div>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -889,6 +930,8 @@ export function StepTickets({ ev, onSaved, footer, editing = true }: StepProps) 
         <TicketTypeModal open={modal.open} initial={modal.tt} slot={modal.slot} slots={ev.slots} eventId={ev.id} isFree={isFree}
           onClose={() => setModal({ open: false, tt: null, slot: null })} onSaved={reload} />
       )}
+      <SeatEditor open={editor} plan={plan} venue={ev?.venue_name || ''} onClose={() => setEditor(false)}
+        onSave={(p) => { setEditor(false); keepLayout(p as Record<string, unknown>, 'Seat map saved') }} />
       {footer({ valid: !!ev && ev.ticket_types.length > 0 && everySlotHasTickets && seatOk, save })}
     </div>
   )
@@ -1099,7 +1142,7 @@ export function EventPreview({ ev }: { ev: OrgEvent }) {
         {ev.map_link && row('Google link', <a className="text-accent hover:underline" href={ev.map_link} target="_blank" rel="noreferrer">{ev.map_link}</a>)}
       </>)}
       {section('Seat Map & Ticket', <>
-        {row('Seat map', `${ev.seat_mode === 'select' ? 'Select your seat' : 'General entry'}${ev.seat_map ? ' · image uploaded' : ''}`)}
+        {row('Seat map', `${ev.seat_mode === 'select' ? 'Select your seat' : 'General entry'}${isSeatPlan(ev.seat_map_layout) ? ' · seat map created' : ''}`)}
         {row('Tickets', (
           <ul className="space-y-1">
             {groupTickets(ev).filter((g) => g.types.length).map((g) => (

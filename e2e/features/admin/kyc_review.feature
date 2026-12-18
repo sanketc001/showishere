@@ -17,6 +17,8 @@ Feature: Admin reviews organizer KYC
     When I open the new organizer in the admin
     Then the admin page should show "Signed agreement PDF"
     And the admin page should show "Download signed agreement"
+    And the admin link "Open PAN card" should show the document
+    And the admin link "Open cheque / passbook" should show the document
     When the new organizer opens the organizer portal
     Then I should be on "/organizer"
     When I open "/organizer/profile"

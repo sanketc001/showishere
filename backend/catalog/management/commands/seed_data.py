@@ -324,6 +324,26 @@ GUIDE_QUESTIONS = [
     ]),
 ]
 
+# Questions the admin fixed for one category / sub-category / event type only:
+# (category, sub-category or None, event type or None, question, [(option, description), ...])
+SCOPED_GUIDE_QUESTIONS = [
+    ("Sports", None, None, "Is a medical fitness certificate required?", [
+        ("Yes", "Participants must carry a medical fitness certificate issued within the last 3 months."),
+        ("No", "No medical certificate is required to take part."),
+    ]),
+]
+
+# (category, sub-category or None, event type or None, label, type, options)
+SCOPED_FORM_QUESTIONS = [
+    ("Sports", None, None, "T-shirt size", "dropdown", ["S", "M", "L", "XL"]),
+]
+
+# Seat map layouts kept on the server for the seat map editor: (name, venue, city, rows, seats per row)
+SEATMAP_TEMPLATES = [
+    ("Mahajati Sadan – Main hall", "Mahajati Sadan", "Kolkata", 8, 14),
+    ("Rabindra Sadan – Auditorium", "Rabindra Sadan", "Kolkata", 10, 16),
+]
+
 # Attendee form templates: (label, type, options)
 FORM_QUESTIONS = [
     ("What is your name?", "text", []),

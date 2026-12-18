@@ -45,7 +45,7 @@ KYC_INPUTS = {
     "Contact mobile": "[data-field=contact_phone] input",
     "Account holder name": "[data-field=bank_account_name] input",
     "Account type": "[data-field=bank_account_type] select",
-    "Bank name": "[data-field=bank_name] input",
+    "Bank name": "[data-field=bank_name] select",
     "Account number": "[data-field=bank_account_number] input",
     "Confirm account number": "[data-field=confirm_account] input",
     "IFSC": "[data-field=bank_ifsc] input",
@@ -469,7 +469,97 @@ def upload_shows(app, field, text):
 
 @then(parsers.parse("the {field} upload should have a View link"))
 def upload_view(app, field):
-    expect(kyc_box(app, field).get_by_role("link", name="View")).to_be_visible(timeout=30_000)
+    expect(kyc_box(app, field).get_by_role("button", name="View", exact=True)).to_be_visible(timeout=30_000)
+
+
+@when(parsers.parse("I click View on the {field} upload"))
+def upload_click_view(app, field):
+    kyc_box(app, field).get_by_role("button", name="View", exact=True).click()
+
+
+def doc_preview(app):
+    box = app.page.get_by_test_id("doc-preview")
+    expect(box).to_be_visible(timeout=15_000)
+    return box
+
+
+@then("the document preview should show a PDF")
+def doc_preview_pdf(app):
+    frame = doc_preview(app).locator("iframe")
+    expect(frame).to_be_visible()
+    assert (frame.get_attribute("src") or "").startswith("blob:"), frame.get_attribute("src")
+
+
+@then("the document preview should show the image")
+def doc_preview_image(app):
+    img = doc_preview(app).locator("img")
+    expect(img).to_be_visible()
+    app.page.wait_for_function("el => el.complete && el.naturalWidth > 0", arg=img.element_handle(), timeout=10_000)
+
+
+@when("I close the document preview")
+def doc_preview_close(app):
+    app.page.get_by_role("dialog").get_by_role("button", name="Close").click()
+    expect(app.page.get_by_test_id("doc-preview")).to_have_count(0)
+
+
+@when(parsers.parse('I open the "{name}" document on my profile'))
+def profile_open_doc(app, name):
+    app.page.get_by_role("button", name=name, exact=True).click()
+
+
+@then("the signed agreement review should be wide")
+def review_wide(app):
+    box = app.page.get_by_role("dialog").bounding_box()
+    vw = app.page.viewport_size["width"]
+    assert box and box["width"] >= min(1100, vw * 0.85), f"review dialog is {box and box['width']}px wide (viewport {vw})"
+
+
+@then("the KYC GST number field should not be shown")
+def gst_field_hidden(app):
+    expect(app.page.locator("[data-field=gst_number]")).to_have_count(0)
+
+
+@then("the KYC GST number field should be shown")
+def gst_field_shown(app):
+    expect(app.page.locator("[data-field=gst_number] input")).to_be_visible()
+
+
+@when("I untick the GST declaration on the form")
+def untick_gst(app):
+    kyc_box(app, "GST declaration").locator("input[type=checkbox]").uncheck()
+
+
+@then(parsers.parse('the KYC GST number placeholder should be "{text}"'))
+def gst_placeholder(app, text):
+    expect(kyc_input(app, "GST number")).to_have_attribute("placeholder", text)
+
+
+@then("the KYC Bank name should be a drop-down")
+def bank_is_select(app):
+    assert kyc_input(app, "Bank name").evaluate("e => e.tagName") == "SELECT"
+
+
+def bank_options(app):
+    return [o.strip() for o in kyc_input(app, "Bank name").locator("option").all_inner_texts()]
+
+
+@then(parsers.parse('the KYC bank list should offer "{names}"'))
+def bank_offers(app, names):
+    opts = bank_options(app)
+    for n in [x.strip() for x in names.split(",")]:
+        assert n in opts, f"{n!r} not in {opts}"
+
+
+@then(parsers.parse('the KYC bank list should not offer "{name}"'))
+def bank_not_offers(app, name):
+    assert name not in bank_options(app)
+
+
+@then(parsers.parse("the KYC bank list should have {n:d} banks"))
+def bank_count(app, n):
+    opts = [o for o in bank_options(app) if o != "Select bank"]
+    assert len(opts) == n, f"{len(opts)} banks: {opts}"
 
 
 @when(parsers.parse("I remove the uploaded {field}"))

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BoxArrowUpRight, ShieldLock } from 'react-bootstrap-icons'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import DocPreview from '../components/DocPreview'
 import { Logo, Spinner } from '../components/ui'
 import { ADMIN_URL, LOCAL_BACKEND } from '../lib/api'
 import { bridgeFetch, LOCAL_ORIGIN } from '../lib/local/bridge'
@@ -16,6 +17,7 @@ export default function AdminShell() {
   const frame = useRef<HTMLIFrameElement>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [doc, setDoc] = useState<{ url: string; title: string } | null>(null)
   const requestRef = useRef<(path: string, init?: RequestInit, hops?: number) => Promise<void>>(async () => {})
   const djangoPath = () => `${loc.pathname.replace(/^\/admin/, '/admin') || '/admin/'}${loc.search}`
 
@@ -28,7 +30,15 @@ export default function AdminShell() {
       if (!d) return
       d.addEventListener('click', (e) => {
         const a = (e.target as HTMLElement).closest('a') as HTMLAnchorElement | null
-        if (!a || !a.href || a.target === '_blank' || a.href.startsWith('javascript:')) return
+        if (!a || !a.href || a.href.startsWith('javascript:')) return
+        // Uploaded files (KYC documents, agreements) are data: URLs, which browsers won't open
+        // from a link – show them in a preview instead.
+        if (a.href.startsWith('data:')) {
+          e.preventDefault()
+          setDoc({ url: a.href, title: (a.textContent || 'Document').trim() })
+          return
+        }
+        if (a.target === '_blank') return
         const url = new URL(a.href)
         if (url.origin !== LOCAL_ORIGIN) return
         if (!url.pathname.startsWith('/admin')) {
@@ -125,6 +135,7 @@ export default function AdminShell() {
       </div>
       {error && <p className="bg-red-50 px-4 py-2 text-sm text-red-600">{error}</p>}
       <iframe ref={frame} title="ShowIsHere admin" className="w-full flex-1 border-0" />
+      <DocPreview url={doc?.url || null} title={doc?.title || ''} onClose={() => setDoc(null)} />
     </div>
   )
 }

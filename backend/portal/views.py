@@ -300,7 +300,8 @@ def dashboard(request):
     rev_prev = Order.objects.filter(event__organizer=org, status="paid", paid_at__gte=two_weeks, paid_at__lt=week_ago).aggregate(s=Sum("subtotal"))["s"] or 0
     cap_added = TicketType.objects.filter(event__organizer=org, event__created_at__gte=week_ago).aggregate(s=Sum("quantity"))["s"] or 0
 
-    live = [e for e in events.filter(status=Event.Status.LIVE).order_by("-created_at")[:3]]
+    # Every active (live, not yet ended) event – the dashboard shows them as a slider.
+    live = [e for e in events.filter(status=Event.Status.LIVE).order_by("-created_at") if event_mode(e) == "live"]
     completion = []
     for e in live:
         cap = e.capacity()
@@ -557,7 +558,8 @@ def event_slots(request, event_id):
             ed = None
         if ed and ed < d:
             return Response({"detail": "End date can't be before the start date."}, status=400)
-        if et and not ed and et <= st:
+        # The duration is end time minus start time whatever the dates, so the end time must be later.
+        if et and et <= st:
             return Response({"detail": "End time must be after start time."}, status=400)
         parsed.append((d, st, ed, et))
     if not parsed:
@@ -633,7 +635,7 @@ def validate_for_submit(ev):
         errors.append("at least one artist")
     if not [h for h in (ev.hashtags or []) if h]:
         errors.append("at least one hashtag")
-    if ev.seat_mode == Event.SeatMode.SELECT and not (ev.seat_map or ev.seat_map_layout):
+    if ev.seat_mode == Event.SeatMode.SELECT and not ev.seat_map_layout:
         errors.append("a seat map (Select your seat)")
     if len(ev.title) > Event.TITLE_MAX:
         errors.append(f"a title within {Event.TITLE_MAX} characters")
@@ -860,6 +862,17 @@ def artists(request):
     return Response(ArtistSerializer(qs[:20], many=True, context={"request": request}).data)
 
 
+@org_api(["GET"])
+def seatmap_templates(request):
+    """Seat map layouts saved on the server, offered by the seat map editor's Load button."""
+    from catalog.models import SeatMapTemplate
+
+    return Response([
+        {"id": t.id, "name": t.name, "venue_name": t.venue_name, "city": t.city.name if t.city else "", "seats": t.seat_count(), "layout": t.layout}
+        for t in SeatMapTemplate.objects.filter(is_active=True).select_related("city")
+    ])
+
+
 # ---- per-event analytics ----------------------------------------------------------
 
 @org_api(["GET"])
@@ -947,7 +960,7 @@ def attendees(request, event_id):
         "offline_count": offline.count(),
         "slots": [{"id": s.id, "label": _slot_label(s)} for s in slots],
         "ticket_types": [
-            {"id": t.id, "name": t.name, "available": t.available(), "slot": t.slot_id}
+            {"id": t.id, "name": t.name, "price": str(t.price), "available": t.breakdown()["regular_available"], "slot": t.slot_id}
             for t in ev.ticket_types.all()
         ],
     })
@@ -980,13 +993,12 @@ def add_offline(request, event_id):
         qty = 0
     if qty < 1 or qty > 500:
         return Response({"detail": "Quantity must be between 1 and 500."}, status=400)
-    # Offline tickets use up existing inventory – they never add to a ticket's quantity.
-    if qty > tt.available():
-        return Response({"detail": f"Only {tt.available()} {tt.name} tickets left."}, status=400)
+    # Offline tickets have their own quantity: they never take from (or add to) the online
+    # inventory. Each one carries the category's regular price – never the early-bird price.
     with transaction.atomic():
         order = Order.objects.create(event=ev, slot=slot, buyer_name="Offline", status=Order.Status.PAID, payment_method="OFFLINE", is_offline=True, paid_at=timezone.now())
         for _ in range(qty):
-            Ticket.objects.create(order=order, ticket_type=tt, price=0, is_offline=True, attendee_name="Guest")
+            Ticket.objects.create(order=order, ticket_type=tt, price=tt.price, is_offline=True, attendee_name="Guest")
     return Response({"ok": True, "detail": f"{qty} offline ticket(s) added."}, status=201)
 
 

@@ -32,9 +32,15 @@ Feature: KYC step 2 - Upload documents
     Then the PAN card upload should show "Uploaded"
     And the PAN card upload should show "pan-card.pdf"
     And the PAN card upload should have a View link
-    When I upload a small JPG as the Cancelled cheque
+    When I click View on the PAN card upload
+    Then the document preview should show a PDF
+    When I close the document preview
+    And I upload a small JPG as the Cancelled cheque
     Then the Cancelled cheque upload should show "Uploaded"
     And the Cancelled cheque upload should have a View link
+    When I click View on the Cancelled cheque upload
+    Then the document preview should show the image
+    When I close the document preview
     When I remove the uploaded PAN card
     Then the PAN card upload should be empty
     When I upload a small PDF as the PAN card

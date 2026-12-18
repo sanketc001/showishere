@@ -204,7 +204,7 @@ class EventDetailSerializer(EventCardSerializer):
             "id_required", "dress_code", "kids_allowed", "address", "pincode", "latitude", "longitude", "map_url",
             "organizer", "artists", "slots", "ticket_types", "interest_count", "interest_label", "is_interested",
             "seat_map", "contact_name", "contact_email", "contact_phone", "status", "schedule_type", "repeat_mode",
-            "event_format", "seat_mode", "guide", "terms_list", "attendee_form",
+            "event_format", "seat_mode", "seat_map_layout", "guide", "terms_list", "attendee_form",
         ]
 
     def get_duration_minutes(self, obj):

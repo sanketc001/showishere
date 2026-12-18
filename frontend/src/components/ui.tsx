@@ -62,7 +62,9 @@ export function Modal({
         aria-modal="true"
         className={clsx(
           'animate-slide-up relative max-h-[92vh] w-full overflow-y-auto bg-white shadow-lift',
-          sheet ? 'rounded-t-2xl md:max-w-md md:rounded-2xl' : 'max-w-lg rounded-xl',
+          // A width passed in className replaces the default one (both classes together would let
+          // the CSS order decide, and max-w-lg won – wide dialogs stayed 512px).
+          sheet ? 'rounded-t-2xl md:max-w-md md:rounded-2xl' : clsx('rounded-xl', !/(^|\s)max-w-/.test(className) && 'max-w-lg'),
           className,
         )}
       >
