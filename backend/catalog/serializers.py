@@ -95,7 +95,7 @@ class OrganizerPublicSerializer(serializers.ModelSerializer):
 class SlotSerializer(serializers.ModelSerializer):
     class Meta:
         model = EventSlot
-        fields = ["id", "date", "start_time", "end_date", "end_time", "duration_minutes"]
+        fields = ["id", "date", "start_time", "end_date", "end_time", "duration_minutes", "seat_map_layout"]
 
 
 class TicketTypePublicSerializer(serializers.ModelSerializer):

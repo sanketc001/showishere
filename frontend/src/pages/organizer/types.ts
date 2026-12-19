@@ -59,7 +59,11 @@ export type OrgEvent = OrgEventListItem & {
   pending_preview: Partial<{ title: string; description: string; min_age: number; guide_answers: Record<string, number>; contact_name: string; contact_email: string; contact_phone: string; banner: string; thumbnail: string; artists: Artist[] }>
 }
 
-export type OrgSlot = { id: number; date: string; start_time: string; end_date: string | null; end_time: string | null; duration_minutes: number | null }
+export type OrgSlot = {
+  id: number; date: string; start_time: string; end_date: string | null; end_time: string | null; duration_minutes: number | null
+  /** Seat map of this date & time (empty object when none). */
+  seat_map_layout?: Record<string, unknown>
+}
 
 export type Discount = {
   id: number; name: string; code: string; percent: string | null; amount: string | null; valid_from: string | null

@@ -54,7 +54,10 @@ export type OrganizerPublic = {
   id: number; name: string; slug: string; logo: string; about: string; website: string
   facebook: string; twitter: string; linkedin: string; instagram: string; event_count: number
 }
-export type Slot = { id: number; date: string; start_time: string; end_time: string | null; end_date?: string | null; duration_minutes?: number | null }
+export type Slot = {
+  id: number; date: string; start_time: string; end_time: string | null; end_date?: string | null; duration_minutes?: number | null
+  seat_map_layout?: Record<string, unknown>
+}
 export type TicketTypePublic = {
   id: number; name: string; seats_label: string; description: string; price: string; regular_price: string
   early_bird: boolean; available: number; sold_out: boolean; fast_filling: boolean; max_per_order: number

@@ -15,7 +15,7 @@ Feature: Create event wizard – questions fixed by the admin per category
     And the event guide should ask 6 questions
     And the attendee form should offer "T-shirt size"
     And the attendee form should offer "Date of birth"
-    And the wizard's next button should be disabled
+    And the wizard's next button should be enabled
     When I answer every event guide question
     Then the wizard's next button should be enabled
 

@@ -435,6 +435,9 @@ class EventSlot(models.Model):
     start_time = models.TimeField()
     end_date = models.DateField(null=True, blank=True, help_text="For a single event spanning several days")
     end_time = models.TimeField(null=True, blank=True)
+    seat_map_layout = models.JSONField(
+        default=dict, blank=True, help_text="Seat map of this date & time, made in the seat map creator"
+    )
 
     class Meta:
         ordering = ["date", "start_time"]

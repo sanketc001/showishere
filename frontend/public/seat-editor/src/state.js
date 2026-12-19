@@ -40,7 +40,8 @@
         color: c.color || '#1D4ED8',
         price: c.price !== undefined && c.price !== null ? c.price : '',
         note: c.note || '',
-        fixed: false
+        fixed: false,
+        ticket: !!c.ticket
       };
     }) : [];
     list.push({
@@ -48,6 +49,7 @@
       color: '#003F87',
       price: existingWheelchair && existingWheelchair.price !== undefined && existingWheelchair.price !== null ? existingWheelchair.price : '',
       note: existingWheelchair && existingWheelchair.note ? existingWheelchair.note : '',
+      counts_as: existingWheelchair && existingWheelchair.counts_as ? String(existingWheelchair.counts_as) : '',
       fixed: true,
       icon: 'wheelchair'
     });
@@ -303,6 +305,120 @@
     return total;
   }
 
+  /*
+   * Ticket mode (ShowIsHere): the categories are the ticket types of the date being mapped. Their name
+   * and price are fixed, and seats marked in a category can't outnumber its ticket quantity. Wheelchair
+   * seats are sold in the category chosen as its `counts_as` and count towards that category.
+   */
+  var TICKET_COLORS = ['#e03400', '#1075da', '#3a863d', '#bb36d3', '#00819e', '#f59e0b', '#db2777', '#4f46e5', '#0d9488', '#65a30d'];
+
+  function ticketLimits() {
+    if (!store.ticketCategories) return null;
+    var out = {};
+    store.ticketCategories.forEach(function (t) { out[t.name] = Number(t.quantity) || 0; });
+    return out;
+  }
+
+  /** {category: seats} with wheelchair seats counted again in their `counts_as` category. */
+  function effectiveCounts() {
+    var counts = {};
+    var wheel = getCategory('Wheelchair');
+    var wheelAs = wheel && wheel.counts_as ? wheel.counts_as : '';
+    store.plan.zones.forEach(function (z) {
+      (z.rows || []).forEach(function (r) {
+        (r.seats || []).forEach(function (s) {
+          if (!s.category || s.category === 'Reserved') return;
+          counts[s.category] = (counts[s.category] || 0) + 1;
+          if (s.category === 'Wheelchair' && wheelAs) counts[wheelAs] = (counts[wheelAs] || 0) + 1;
+        });
+      });
+    });
+    return counts;
+  }
+
+  /** Categories over their ticket quantity: [{name, seats, limit}]. */
+  function overLimit() {
+    var limits = ticketLimits();
+    if (!limits) return [];
+    var counts = effectiveCounts();
+    return Object.keys(limits).filter(function (n) { return (counts[n] || 0) > limits[n]; })
+      .map(function (n) { return { name: n, seats: counts[n] || 0, limit: limits[n] }; });
+  }
+
+  /**
+   * Runs change() and keeps it only if no category goes over its ticket quantity because of it.
+   * Returns null when kept, else the category that would go over.
+   */
+  function tryCategoryChange(change, undoChange) {
+    var before = {};
+    overLimit().forEach(function (o) { before[o.name] = o.seats; });
+    change();
+    var bad = overLimit().filter(function (o) { return before[o.name] === undefined || o.seats > before[o.name]; })[0];
+    if (bad) {
+      undoChange();
+      return bad;
+    }
+    return null;
+  }
+
+  /** True if one more seat can go in this category without passing its ticket quantity. */
+  function canAddSeat(cat) {
+    var limits = ticketLimits();
+    if (!limits || !cat || cat === 'Reserved') return true;
+    var counts = effectiveCounts();
+    var wheel = getCategory('Wheelchair');
+    var target = cat === 'Wheelchair' ? (wheel && wheel.counts_as) || '' : cat;
+    return !target || limits[target] === undefined || (counts[target] || 0) + 1 <= limits[target];
+  }
+
+  function assignCategory(seats, cat) {
+    var prev = seats.map(function (s) { return s.category; });
+    return tryCategoryChange(
+      function () { seats.forEach(function (s) { s.category = cat; }); },
+      function () { seats.forEach(function (s, i) { s.category = prev[i]; }); }
+    );
+  }
+
+  /** Sets the ticket categories; returns how many seats lost a category that is no longer sold. */
+  function applyTicketCategories(list) {
+    store.ticketCategories = list.map(function (t) { return { name: String(t.name), price: t.price, quantity: Number(t.quantity) || 0 }; });
+    var old = store.plan.categories || [];
+    var cats = store.ticketCategories.map(function (t, i) {
+      var prev = old.find(function (c) { return c.name === t.name; });
+      return {
+        name: t.name,
+        color: prev && !prev.fixed ? prev.color : TICKET_COLORS[i % TICKET_COLORS.length],
+        price: t.price,
+        note: prev && prev.note ? prev.note : '',
+        fixed: false,
+        ticket: true
+      };
+    });
+    var names = cats.map(function (c) { return c.name; });
+    var wheel = old.find(function (c) { return c.name === 'Wheelchair'; }) || {};
+    var wheelAs = wheel.counts_as && names.indexOf(wheel.counts_as) !== -1 ? wheel.counts_as : '';
+    var wheelCat = names.find(function (n) { return n === wheelAs; });
+    cats.push({
+      name: 'Wheelchair', color: '#003F87', note: wheel.note || '', fixed: true, icon: 'wheelchair',
+      counts_as: wheelAs,
+      price: wheelCat ? store.ticketCategories[names.indexOf(wheelCat)].price : ''
+    });
+    cats.push({ name: 'Reserved', color: '#E9E9E9', fixed: true, frozen: true });
+    store.plan.categories = cats;
+    var cleared = 0;
+    store.plan.zones.forEach(function (z) {
+      (z.rows || []).forEach(function (r) {
+        (r.seats || []).forEach(function (s) {
+          if (s.category && s.category !== 'Wheelchair' && s.category !== 'Reserved' && names.indexOf(s.category) === -1) {
+            s.category = '';
+            cleared++;
+          }
+        });
+      });
+    });
+    return cleared;
+  }
+
   function resetCategorizedSeatsInActiveZone() {
     var zone = getActiveZone();
     if (!zone || zone.locked) return 0;
@@ -324,6 +440,7 @@
 
   function resetPlan() {
     store.plan = createDefaultPlan();
+    if (store.ticketCategories) applyTicketCategories(store.ticketCategories);
     store.activeZoneId = store.plan.zones[0].id;
     store.backgroundImage = null;
     clearSelection(false);
@@ -397,6 +514,7 @@
     };
 
     store.plan = normalized;
+    if (store.ticketCategories) store.lastCleared = applyTicketCategories(store.ticketCategories);
     store.activeZoneId = normalized.zones[0].id;
     clearSelection(false);
     initHistory();
@@ -444,6 +562,11 @@
     resetCategorizedSeatsInActiveZone: resetCategorizedSeatsInActiveZone,
     resetPlan: resetPlan,
     loadPlanData: loadPlanData,
+    applyTicketCategories: applyTicketCategories,
+    overLimit: overLimit,
+    tryCategoryChange: tryCategoryChange,
+    assignCategory: assignCategory,
+    canAddSeat: canAddSeat,
     subscribe: subscribe,
     notify: notify
   };

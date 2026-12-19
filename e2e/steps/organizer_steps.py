@@ -347,6 +347,9 @@ def minimal_draft(app):
     if typ.is_enabled() and typ.locator("option").count() > 1:
         typ.select_option(index=1)
     p.locator("div:has(> span:has-text('Event Language')) select").select_option(index=1)
+    # The event format and the full description are mandatory too.
+    p.get_by_label("Live Event", exact=True).check()
+    p.get_by_placeholder("Describe your event…").fill("A KYC pending test event.")
     p.locator("input[type=file][accept*='image']").first.set_input_files(make_file("a banner image"))
     p.wait_for_timeout(500)
     p.get_by_role("button", name="Save as Draft").click()

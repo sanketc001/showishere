@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework import serializers
 
 from catalog.models import Artist, Discount, Event, EventSlot, Organizer, TicketType
@@ -119,6 +120,16 @@ class TicketTypeOrgSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("Enter the ticket sale start and end date & time.")
         if val("sale_start") and val("sale_end") and val("sale_end") <= val("sale_start"):
             raise serializers.ValidationError("Ticket sale end must be after the start.")
+        # The sale runs before the show: it must end by the start of its date & time (a ticket for
+        # every date: by the start of the last show).
+        show = self._show_start(attrs)
+        dates_changed = self.instance is None or any(k in attrs for k in ("sale_start", "sale_end", "eb_start", "eb_end"))
+        if show and dates_changed:
+            when = timezone.localtime(show).strftime("%d %b %Y, %I:%M %p")
+            if val("sale_start") and val("sale_start") >= show:
+                raise serializers.ValidationError(f"Ticket sale must start before the event ({when}).")
+            if val("sale_end") and val("sale_end") > show:
+                raise serializers.ValidationError(f"Ticket sale must end by the event start ({when}).")
         if val("eb_price") is not None:
             if not val("eb_quantity"):
                 raise serializers.ValidationError("Enter the early-bird quantity.")
@@ -128,7 +139,17 @@ class TicketTypeOrgSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("Early-bird needs a start and an end date & time (end after start).")
             if (val("eb_quantity") or 0) > qty:
                 raise serializers.ValidationError("Early-bird quantity is part of the total quantity and can't exceed it.")
+            if dates_changed and ((val("sale_start") and val("eb_start") < val("sale_start")) or (val("sale_end") and val("eb_end") > val("sale_end"))):
+                raise serializers.ValidationError("Early-bird sale dates must be within the ticket sale start and end.")
         return attrs
+
+    def _show_start(self, attrs):
+        slot = attrs["slot"] if "slot" in attrs else getattr(self.instance, "slot", None)
+        if slot:
+            return slot.starts_at
+        event = self.context.get("event") or getattr(self.instance, "event", None)
+        last = event.last_slot if event else None
+        return last.starts_at if last else None
 
     def get_sold(self, obj):
         return obj.sold()

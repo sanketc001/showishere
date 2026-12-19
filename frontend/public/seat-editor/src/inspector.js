@@ -310,6 +310,10 @@
         State.notify('plan');
       });
       planSec.appendChild(toolboxRow('Venue name', venueInput, 'Used as the file name when saving JSON or exporting PDF.'));
+      if (store.eventDate) {
+        planSec.appendChild(toolboxRow('Date', h('div', { class: 'readonly-value', id: 'sih-plan-date', text: store.eventDate }),
+          'The event date & time this seat map is for. Each date of an event has its own seat map.'));
+      }
 
       var nameInput = h('input', { type: 'text', class: 'text-input', value: store.plan.name || 'Seat map' });
       nameInput.addEventListener('change', function () {
@@ -357,7 +361,7 @@
       var catSec = h('div', { class: 'inspector-section' }, [
         h('div', { class: 'section-header' }, [
           h('div', { class: 'section-title-wrap' }, [h('span', { class: 'section-title', text: 'Categories' })]),
-          h('button', {
+          store.ticketCategories ? null : h('button', {
             type: 'button',
             class: 'small-icon-btn',
             title: 'Create a new category',
@@ -431,6 +435,9 @@
             h('div', { class: 'tree-row-actions' }, [editBtn]),
             lockIcon
           ]);
+        } else if (cat.ticket && store.ticketCategories) {
+          // Ticket categories come from the ticket types: they can't be deleted here.
+          rightEl = h('div', { class: 'tree-row-actions' }, [editBtn]);
         } else {
           rightEl = h('div', { class: 'tree-row-actions' }, [
             editBtn,
@@ -459,7 +466,7 @@
         var row = h('div', { class: 'tree-row', title: cat.note || '' }, [
           h('div', { class: 'tree-row-main' }, [
             swatchEl,
-            h('span', { class: 'tree-row-name', text: cat.name }),
+            h('span', { class: 'tree-row-name', text: cat.name + (cat.name === 'Wheelchair' && cat.counts_as ? ' (' + cat.counts_as + ')' : '') }),
             priceBadge,
             countLabel
           ]),
@@ -495,6 +502,15 @@
       catList.appendChild(uncatRow);
 
       catSec.appendChild(catList);
+      if (store.ticketCategories) {
+        catSec.appendChild(h('p', {
+          class: 'readonly-value',
+          style: 'font-size:11px;line-height:1.4;margin-top:8px',
+          text: store.ticketCategories.length
+            ? 'Categories come from your ticket types: name and price are fixed. You can\'t mark more seats in a category than its ticket quantity.'
+            : 'Add ticket types for this date first: they become the seat categories.'
+        }));
+      }
       toolboxEl.appendChild(catSec);
       toolboxEl.appendChild(h('hr', { class: 'inspector-divider' }));
 
@@ -665,7 +681,7 @@
                 position: { x: last ? last.position.x + dx : 0, y: last ? last.position.y + dy : 0 },
                 size: baseSize,
                 border_radius: baseBr,
-                category: last ? last.category : '',
+                category: last && State.canAddSeat(last.category) ? last.category : '',
                 optimizer_hint: ''
               });
               Numbering.applySeatNumbering(r);
@@ -858,7 +874,12 @@
         store.plan.categories.map(function (c) { return { value: c.name, label: c.name }; })
       );
       sec.appendChild(toolboxRow('Category', createSelect(catOpts, first.category || '', function (v) {
-        seats.forEach(function (s) { s.category = v; });
+        var over = State.assignCategory(seats, v);
+        if (over) {
+          Modals.toast(over.name + ': only ' + over.limit + ' tickets – you can\'t mark more seats in this category.');
+          State.notify('selection');
+          return;
+        }
         State.pushHistory();
         State.notify('plan');
       }), 'The category defines the color of the seat, and the product that will be sold when selecting the seat in the shop.'));
@@ -1102,7 +1123,12 @@
               store.plan.categories.map(function (c) { return { value: c.name, label: c.name }; })
             );
             mixSec.appendChild(toolboxRow('Seat category', createSelect(mixCatOpts, '', function (v) {
-              mixSeats.forEach(function (s) { s.category = v; });
+              var over = State.assignCategory(mixSeats, v);
+              if (over) {
+                Modals.toast(over.name + ': only ' + over.limit + ' tickets – you can\'t mark more seats in this category.');
+                State.notify('selection');
+                return;
+              }
               State.pushHistory();
               State.notify('plan');
             })));

@@ -1,6 +1,6 @@
 @wizard
 Feature: Create event wizard – steps 2 and 3, Artist & Content and Date & Venue
-  At least one artist is mandatory. New artists get a role from a fixed list and a bio of
+  Artists are optional. New artists get a role from a fixed list and a bio of
   up to 200 characters. Hashtags are generated from the event's details and can be edited.
   The event can be a single date, or recurring daily or weekly with several time slots.
   Shows: a single event is one show (start date + its time); a daily event is one show per
@@ -11,12 +11,13 @@ Feature: Create event wizard – steps 2 and 3, Artist & Content and Date & Venu
   Background:
     Given I am logged in as the approved organizer
 
-  Scenario: Artists are mandatory and hashtags are generated automatically
+  Scenario: Artists are optional and hashtags are generated automatically
     Given I have a new event in the wizard at the "Artist & Content" step
     Then the hashtags should be generated automatically
     And one of the hashtags should be "#music"
     And one of the hashtags should be "#concerts"
-    And the wizard's next button should be disabled
+    And the wizard should say "(optional)"
+    And the wizard's next button should be enabled
     When I search for the artist "Anirban Sen" and add them
     Then the artist "Anirban Sen" should be in the line-up
     And the wizard's next button should be enabled
@@ -27,7 +28,7 @@ Feature: Create event wizard – steps 2 and 3, Artist & Content and Date & Venu
     When I type the hashtag "#my tag" in box 5
     Then hashtag box 5 should read "#mytag"
     When I remove the artist "Anirban Sen" from the line-up
-    Then the wizard's next button should be disabled
+    Then the wizard's next button should be enabled
 
   Scenario: Add a new artist with a role and a bio capped at 200 characters
     Given I have a new event in the wizard at the "Artist & Content" step

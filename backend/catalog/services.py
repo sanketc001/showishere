@@ -215,3 +215,47 @@ def quote_public(q):
         "gst_rate": int(settings.GST_RATE * 100),
         "total": q["total"],
     }
+
+
+# ---- seat maps -------------------------------------------------------------------
+
+WHEELCHAIR = "Wheelchair"
+RESERVED = "Reserved"
+
+
+def is_seat_plan(layout):
+    return isinstance(layout, dict) and isinstance(layout.get("zones"), list)
+
+
+def slot_ticket_types(slot):
+    """Ticket types sold for a date & time: its own plus those sold for every date."""
+    return TicketType.objects.filter(event_id=slot.event_id).filter(Q(slot=slot) | Q(slot__isnull=True))
+
+
+def seat_category_counts(layout):
+    """{category: seats} with wheelchair seats also counted in the ticket category they belong to
+    (the Wheelchair category's `counts_as`). Reserved seats aren't sold, so they don't count."""
+    counts = {}
+    if not is_seat_plan(layout):
+        return counts
+    wheel_as = next((c.get("counts_as") or "" for c in layout.get("categories") or []
+                     if isinstance(c, dict) and c.get("name") == WHEELCHAIR), "")
+    for z in layout["zones"]:
+        for r in (z or {}).get("rows") or []:
+            for s in (r or {}).get("seats") or []:
+                cat = (s or {}).get("category") or ""
+                if not cat or cat == RESERVED:
+                    continue
+                counts[cat] = counts.get(cat, 0) + 1
+                if cat == WHEELCHAIR and wheel_as:
+                    counts[wheel_as] = counts.get(wheel_as, 0) + 1
+    return counts
+
+
+def seat_map_problems(layout, ticket_types):
+    """Seat categories marked beyond their ticket quantity: ["VIP: 32 seats for 30 tickets", ...]."""
+    qty = {}
+    for t in ticket_types:
+        qty[t.name] = qty.get(t.name, 0) + t.quantity
+    counts = seat_category_counts(layout)
+    return [f"{name}: {counts[name]} seats for {q} tickets" for name, q in qty.items() if counts.get(name, 0) > q]

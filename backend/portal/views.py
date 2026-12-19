@@ -19,6 +19,7 @@ from rest_framework.response import Response
 from accounts.models import OTP
 from catalog.models import Artist, CancellationRequest, Discount, Event, EventSlot, Organizer, TicketType
 from catalog.serializers import ArtistSerializer
+from catalog.services import is_seat_plan, seat_map_problems, slot_ticket_types
 from config.utils import money
 from orders.models import CheckinLog, CheckinStaff, Gate, Notification, Order, PayoutRequest, Ticket, Transaction
 from orders.tickets import email_tickets
@@ -595,6 +596,30 @@ def event_slots(request, event_id):
 
 
 @org_api(["PUT"])
+def slot_seat_map(request, slot_id):
+    """Seat map of one date & time. Its categories are the ticket types of that date; seats marked
+    in a category can't outnumber that ticket's quantity (wheelchair seats count in the category
+    they belong to). The event's own seat_map_layout keeps the first date's map."""
+    slot = get_object_or_404(EventSlot, pk=slot_id, event__organizer=request.user.organizer)
+    ev = slot.event
+    blocked = frozen(ev, ("draft",))
+    if blocked:
+        return blocked
+    layout = request.data.get("layout") or {}
+    if layout and not is_seat_plan(layout):
+        return Response({"detail": "That is not a seat map from the seat map creator."}, status=400)
+    problems = seat_map_problems(layout, slot_ticket_types(slot))
+    if problems:
+        return Response({"detail": "More seats than tickets – " + "; ".join(problems) + "."}, status=400)
+    slot.seat_map_layout = layout
+    slot.save(update_fields=["seat_map_layout"])
+    first = ev.first_slot
+    ev.seat_map_layout = first.seat_map_layout if first else {}
+    ev.save(update_fields=["seat_map_layout", "updated_at"])
+    return Response(EventOrgDetailSerializer(ev, context={"request": request}).data)
+
+
+@org_api(["PUT"])
 def event_artists(request, event_id):
     ev = my_event(request, event_id)
     blocked = frozen(ev)
@@ -631,12 +656,15 @@ def validate_for_submit(ev):
         missing = ev.slots.exclude(ticket_types__isnull=False)
         if missing.exists() and not ev.ticket_types.filter(slot__isnull=True).exists():
             errors.append("tickets for every date & time")
-    if not ev.artists.exists():
-        errors.append("at least one artist")
     if not [h for h in (ev.hashtags or []) if h]:
         errors.append("at least one hashtag")
-    if ev.seat_mode == Event.SeatMode.SELECT and not ev.seat_map_layout:
-        errors.append("a seat map (Select your seat)")
+    if ev.seat_mode == Event.SeatMode.SELECT:
+        slots = list(ev.slots.all())
+        legacy = len(slots) == 1 and is_seat_plan(ev.seat_map_layout)
+        if not slots or (not legacy and any(not is_seat_plan(s.seat_map_layout) for s in slots)):
+            errors.append("a seat map for every date & time (Select your seat)" if len(slots) > 1 else "a seat map (Select your seat)")
+    if not ev.description.strip():
+        errors.append("the full description")
     if len(ev.title) > Event.TITLE_MAX:
         errors.append(f"a title within {Event.TITLE_MAX} characters")
     if not (ev.contact_name and ev.contact_phone):
@@ -688,7 +716,8 @@ def event_duplicate(request, event_id):
         ev.save()
         ev.artists.set(artists)
         for s in slots:
-            EventSlot.objects.create(event=ev, date=s.date, start_time=s.start_time, end_time=s.end_time)
+            EventSlot.objects.create(event=ev, date=s.date, start_time=s.start_time, end_date=s.end_date, end_time=s.end_time,
+                                     seat_map_layout=s.seat_map_layout)
         for t in types:
             t.pk = None
             t.id = None
@@ -758,7 +787,7 @@ def ticket_types(request, event_id):
             return Response({"detail": "Choose the date & time for this ticket."}, status=400)
         with transaction.atomic():
             for sid in targets:
-                ser = TicketTypeOrgSerializer(data={**data, "slot": sid})
+                ser = TicketTypeOrgSerializer(data={**data, "slot": sid}, context={"event": ev})
                 ser.is_valid(raise_exception=True)
                 if ev.is_free:
                     ser.save(event=ev, price=0, eb_price=None, eb_quantity=0)

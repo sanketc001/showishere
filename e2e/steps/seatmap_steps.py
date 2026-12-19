@@ -179,3 +179,101 @@ def sm_public_none_selected(app):
     expect(m.locator("[aria-pressed=true], [aria-selected=true], .is-selected")).to_have_count(0)
     # A general-entry map has no seat buttons at all.
     expect(m.get_by_role("button")).to_have_count(0)
+
+
+# ---- feedback 19 Dec: categories from ticket types, a seat map per date ------------------------
+def cat_rows(app) -> Locator:
+    return editor(app).locator(".categories-list .tree-row:not(.uncategory-row)")
+
+
+@then(parsers.parse('the seat map creator categories should be "{names}"'))
+def sm_creator_categories(app, names):
+    want = [x.strip() for x in names.split(",")]
+    expect(cat_rows(app).locator(".tree-row-name")).to_have_count(len(want), timeout=15_000)
+    got = [t.strip() for t in cat_rows(app).locator(".tree-row-name").all_inner_texts()]
+    assert got == want, got
+
+
+@then("the seat map creator should not offer to create a category")
+def sm_no_new_category(app):
+    expect(editor(app).locator("button[title='Create a new category']")).to_have_count(0)
+
+
+@then(parsers.parse('the seat map creator should show the price "{price}" for "{name}"'))
+def sm_cat_price(app, price, name):
+    row = cat_rows(app).filter(has=editor(app).locator(".tree-row-name", has_text=re.compile("^" + re.escape(name))))
+    expect(row.locator(".cat-price-badge")).to_have_text(price)
+
+
+@when(parsers.parse('I edit the category "{name}" in the seat map creator'))
+def sm_edit_category(app, name):
+    row = cat_rows(app).filter(has=editor(app).locator(".tree-row-name", has_text=re.compile("^" + re.escape(name)))).first
+    row.hover()
+    row.locator("button[title^='Edit']").click()
+    expect(editor(app).locator("#cat-save-btn")).to_be_visible()
+
+
+@then("the category name and price should be locked in the seat map creator")
+def sm_cat_locked(app):
+    expect(editor(app).locator("#cat-name-input")).to_be_disabled()
+    expect(editor(app).locator("#cat-price-input")).to_be_disabled()
+    expect(editor(app).locator("#cat-note-input")).to_be_enabled()
+
+
+@when(parsers.parse('I sell the wheelchair seats as "{cat}" in the seat map creator'))
+def sm_wheel_as(app, cat):
+    editor(app).locator("#cat-counts-as").select_option(cat)
+    editor(app).locator("#cat-save-btn").click()
+    expect(editor(app).locator("#modal-backdrop")).to_be_hidden()
+
+
+@when("I cancel the category dialog in the seat map creator")
+def sm_cat_cancel(app):
+    editor(app).locator("#cat-cancel-btn").click()
+
+
+@then(parsers.parse('the seat map creator should show the date "{text}"'))
+def sm_creator_date(app, text):
+    expect(editor(app).locator("#sih-plan-date")).to_contain_text(text, timeout=15_000)
+
+
+@when("I try to use the seat map from the creator")
+def sm_try_use(app):
+    msgs: list[str] = []
+    app.vars["editor_alerts"] = msgs
+
+    def on_dialog(d):
+        msgs.append(d.message)
+        d.accept()
+
+    app.page.once("dialog", on_dialog)
+    editor(app).locator("#sih-use-plan").click()
+    app.page.wait_for_timeout(800)
+
+
+@then(parsers.parse('the seat map creator should refuse with "{text}"'))
+def sm_refused(app, text):
+    msgs = app.vars.get("editor_alerts") or []
+    assert any(text in m for m in msgs), msgs
+    expect(creator(app)).to_be_visible()
+
+
+@then(parsers.parse('the seat map preview should be for the date "{text}"'))
+def sm_preview_date(app, text):
+    expect(app.page.locator("main div.card").first.get_by_test_id("seat-map-date")).to_contain_text(text)
+
+
+@then(parsers.parse('the seat map preview should show date {i:d} of {n:d}'))
+def sm_preview_page(app, i, n):
+    expect(app.page.locator("main div.card").first.get_by_test_id("seat-map-dates")).to_contain_text(f"{i} / {n}")
+
+
+@when("I go to the next date of the seat map preview")
+def sm_next_date(app):
+    app.page.locator("main div.card").first.get_by_role("button", name="Next date").click()
+    app.page.wait_for_timeout(300)
+
+
+@then("the event seat map should show its date")
+def sm_public_date(app):
+    expect(dialog(app).get_by_test_id("seat-map-date")).to_be_visible()

@@ -3,11 +3,13 @@
  *
  * When the editor is opened from the organizer portal (index.html?embed=1, inside a frame), this:
  *  - skips the welcome dialog,
- *  - loads the event's current seat map and fills in the venue name from the event,
- *  - makes "Load plan" offer the layouts kept on the ShowIsHere server (or a file),
+ *  - loads the seat map of the date being mapped and fills in the venue name and the date from the event,
+ *  - turns that date's ticket types into the seat categories (name and price fixed, at most the ticket
+ *    quantity of seats each; wheelchair seats count in the category picked for them),
+ *  - makes "Load plan" offer the event's other dates and the layouts kept on the ShowIsHere server (or a file),
  *  - adds a "Use this seat map" button that hands the plan back to the portal.
  * Messages: editor -> portal {source:'sih-seat-editor', type:'ready'|'save'|'close', plan}
- *           portal -> editor {source:'showishere', type:'init'|'templates', plan, venue, templates}
+ *           portal -> editor {source:'showishere', type:'init'|'templates', plan, venue, date, categories, templates}
  * Opened on its own (without ?embed=1) the editor works exactly as before.
  */
 (function (global) {
@@ -55,7 +57,22 @@
     function loadPlan(plan) {
       State.loadPlanData(plan);
       applyVenue();
+      reportCleared();
       center();
+    }
+
+    function reportCleared() {
+      var n = store.lastCleared || 0;
+      store.lastCleared = 0;
+      if (n && SE.Modals) SE.Modals.toast(n + ' seat(s) lost their category: that ticket type is no longer sold for this date.');
+    }
+
+    function overMessage() {
+      var over = State.overLimit();
+      if (!over.length) return '';
+      return 'More seats than tickets:\n' + over.map(function (o) {
+        return '• ' + o.name + ': ' + o.seats + ' seats for ' + o.limit + ' tickets';
+      }).join('\n') + '\n\nUnmark some seats (or raise the ticket quantity) first.';
     }
 
     // No welcome dialog inside the portal.
@@ -75,6 +92,11 @@
     useBtn.textContent = 'Use this seat map';
     if (toolbar) toolbar.appendChild(useBtn);
     useBtn.addEventListener('click', function () {
+      var over = overMessage();
+      if (over) {
+        global.alert(over);
+        return;
+      }
       var result = SE.Validation.validatePlan(store.plan);
       if (!result.valid && !global.confirm('Your plan contains validation errors. Use it anyway?')) return;
       applyVenue();
@@ -135,8 +157,16 @@
       if (m.templates) templates = m.templates;
       if (m.type === 'init') {
         venueName = (m.venue || '').trim();
+        store.eventDate = m.date || '';
+        if (Array.isArray(m.categories)) {
+          store.lastCleared = State.applyTicketCategories(m.categories);
+        }
         if (m.plan && Array.isArray(m.plan.zones)) loadPlan(m.plan);
-        else applyVenue();
+        else {
+          applyVenue();
+          reportCleared();
+          State.notify('plan');
+        }
       }
     });
 

@@ -5,7 +5,7 @@ import {
   ArrowCounterclockwise, BoxArrowUpRight, ChevronDown, ChevronUp, CloudArrowUp, FileEarmarkCode, GeoAlt, PencilFill, Plus,
   PlusLg, Search, Trash, XLg,
 } from 'react-bootstrap-icons'
-import SeatMapView, { isSeatPlan } from '../../../components/SeatMapView'
+import { isSeatPlan, SeatMapDates, type DatedSeatMap, type SeatPlan } from '../../../components/SeatMapView'
 import { Avatar, Modal, Spinner } from '../../../components/ui'
 import { api } from '../../../lib/api'
 import { useMeta } from '../../../lib/city'
@@ -14,7 +14,7 @@ import { useToast } from '../../../lib/toast'
 import type { Artist, AttendeeFormField, FormFieldType, GuideQuestion } from '../../../lib/types'
 import { useOrgProfile } from '../shared'
 import type { OrgEvent, OrgSlot, OrgTicketType } from '../types'
-import SeatEditor from './SeatEditor'
+import SeatEditor, { type SeatTicketCategory } from './SeatEditor'
 
 export type FooterArgs = { valid: boolean; save: () => Promise<OrgEvent>; dirty?: boolean }
 export type StepProps = {
@@ -148,7 +148,8 @@ export function StepDetails({ ev, onSaved, footer, editing = true, live = false 
   const [sub, setSub] = useState<number | null>(ev?.subcategory_id ?? null)
   const [type, setType] = useState(ev?.event_type || '')
   const [langs, setLangs] = useState<string[]>(() => (ev?.languages || '').split(',').map((l) => l.trim()).filter(Boolean).slice(0, MAX_LANGS))
-  const [format, setFormat] = useState<'live' | 'virtual'>(ev?.event_format || 'live')
+  // Event format is mandatory: a new event starts with neither option picked.
+  const [format, setFormat] = useState<'' | 'live' | 'virtual'>(ev?.event_format || '')
   const [desc, setDesc] = useState(ev?.description || '')
   const [banner, setBanner] = useState<File | null>(null)
   const [thumb, setThumb] = useState<File | null>(null)
@@ -160,12 +161,12 @@ export function StepDetails({ ev, onSaved, footer, editing = true, live = false 
   const allLangs = meta?.event_languages || FALLBACK_LANGS
   const locked = !editing || live
   const valid = title.trim().length > 1 && title.trim().length <= TITLE_MAX && !!category && !!sub && (!types.length || !!type) &&
-    langs.length > 0 && !!bannerUrl && desc.length <= DESC_MAX
+    langs.length > 0 && !!format && !!bannerUrl && desc.trim().length > 0 && desc.length <= DESC_MAX
   const save = async () => {
     const files = { ...(banner ? { banner } : {}), ...(thumb ? { thumbnail: thumb } : {}) }
     const r = await saveEvent(ev, live
       ? { title: title.trim(), description: desc, ...files }
-      : { title: title.trim(), category, subcategory: sub, event_type: type, languages: langs.join(', '), event_format: format, description: desc, ...files })
+      : { title: title.trim(), category, subcategory: sub, event_type: type, languages: langs.join(', '), ...(format ? { event_format: format } : {}), description: desc, ...files })
     setBanner(null); setThumb(null)
     onSaved(r)
     return r
@@ -226,7 +227,7 @@ export function StepDetails({ ev, onSaved, footer, editing = true, live = false 
               </select>
             </div>
             <div>
-              <span className="label">Event Format</span>
+              <span className="label">Event Format <Req /></span>
               <div className="flex gap-6 pt-2 text-sm">
                 {([['live', 'Live Event'], ['virtual', 'Virtual Event']] as const).map(([v, l]) => (
                   <label key={v} className="flex items-center gap-2"><input type="radio" checked={format === v} onChange={() => setFormat(v)} /> {l}</label>
@@ -235,7 +236,7 @@ export function StepDetails({ ev, onSaved, footer, editing = true, live = false 
             </div>
           </div>
         </fieldset>
-        <label className="block"><span className="label">Full Description</span>
+        <label className="block"><span className="label">Full Description <Req /></span>
           <textarea className="input min-h-36" maxLength={DESC_MAX} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Describe your event…" />
           <Counter n={desc.length} max={DESC_MAX} />
         </label>
@@ -367,7 +368,7 @@ export function StepArtists({ ev, onSaved, footer, editing = true, live = false 
     <div>
       <fieldset disabled={!editing} className="space-y-8">
         <div>
-          <span className="label">Search & Add Artist/Performer <Req /></span>
+          <span className="label">Search & Add Artist/Performer <span className="font-normal text-gray-400">(optional)</span></span>
           <div className="relative flex gap-3">
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={13} />
@@ -424,7 +425,7 @@ export function StepArtists({ ev, onSaved, footer, editing = true, live = false 
       </fieldset>
       <ArtistModal open={modal} initialName={q} onClose={() => setModal(false)} onCreated={(a) => { add(a); setModal(false) }} />
       <ArtistPopup artist={view} onClose={() => setView(null)} />
-      {footer({ valid: !!ev && selected.length > 0 && (live || cleanTags.length > 0), save })}
+      {footer({ valid: !!ev && (live || cleanTags.length > 0), save })}
     </div>
   )
 }
@@ -703,10 +704,19 @@ export function TicketTypeModal({ open, onClose, eventId, slot, slots, initial, 
   const needDates = !(frozen && !initial?.sale_start)
   const saleOk = !f.sale_start || !f.sale_end || f.sale_end > f.sale_start
   const datesOk = !needDates || (!!f.sale_start && !!f.sale_end)
-  const ebOk = !showEb || isFree || (f.eb_price !== '' && !!f.eb_start && !!f.eb_end && f.eb_end > f.eb_start && Number(f.eb_price) <= Number(f.price || 0) && ebQty > 0 && ebQty <= qty)
+  // The sale runs before the show: by the start of its date & time. "Same ticket for every date" is
+  // copied to each date, so the first show limits it; a ticket already sold for every date, the last.
+  const sorted = [...slots].sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time))
+  const own = initial ? sorted.find((s) => s.id === initial.slot) : copyAll ? sorted[0] : sorted.find((s) => s.id === (target || slot?.id))
+  const show = own ?? (initial && !initial.slot ? sorted[sorted.length - 1] : null)
+  const showAt = show ? `${show.date}T${show.start_time.slice(0, 5)}` : ''
+  const showText = show ? `${dateShort(show.date)}, ${time12(show.start_time)}` : ''
+  const saleBeforeShow = !showAt || ((!f.sale_start || f.sale_start < showAt) && (!f.sale_end || f.sale_end <= showAt))
+  const ebInSale = !f.eb_start || !f.eb_end || ((!f.sale_start || f.eb_start >= f.sale_start) && (!f.sale_end || f.eb_end <= f.sale_end))
+  const ebOk = !showEb || isFree || (f.eb_price !== '' && !!f.eb_start && !!f.eb_end && f.eb_end > f.eb_start && Number(f.eb_price) <= Number(f.price || 0) && ebQty > 0 && ebQty <= qty && ebInSale)
   const minQty = initial?.sold ?? 0
   const needsTarget = !initial && !copyAll && slots.length > 1 && !target
-  const valid = !!f.name.trim() && qty > 0 && qty >= minQty && (isFree || f.price !== '') && ebOk && saleOk && datesOk && !needsTarget
+  const valid = !!f.name.trim() && qty > 0 && qty >= minQty && (isFree || f.price !== '') && ebOk && saleOk && saleBeforeShow && datesOk && !needsTarget
   const missing = [!f.name.trim() && 'ticket name', !isFree && f.price === '' && 'price', !(qty > 0) && 'quantity', !datesOk && 'sale start and end'].filter(Boolean)
   const submit = async () => {
     setBusy(true)
@@ -745,9 +755,11 @@ export function TicketTypeModal({ open, onClose, eventId, slot, slots, initial, 
           <label className="block"><span className="label">Quantity <Req /></span><input className="input" inputMode="numeric" value={f.quantity} onChange={(e) => set('quantity', e.target.value.replace(/\D/g, ''))} />
             {minQty > 0 && qty < minQty && <span className="mt-1 block text-xs text-red-500">Can't be lower than tickets sold ({minQty}).</span>}
           </label>
-          <label className="block"><span className="label">Sale start {needDates && <Req />}</span><input type="datetime-local" className="input disabled:bg-gray-100" disabled={frozen} value={f.sale_start} onChange={(e) => set('sale_start', e.target.value)} /></label>
-          <label className="block"><span className="label">Sale end {needDates && <Req />}</span><input type="datetime-local" className="input" value={f.sale_end} onChange={(e) => set('sale_end', e.target.value)} /></label>
+          <label className="block"><span className="label">Sale start {needDates && <Req />}</span><input type="datetime-local" className="input disabled:bg-gray-100" disabled={frozen} max={showAt || undefined} value={f.sale_start} onChange={(e) => set('sale_start', e.target.value)} /></label>
+          <label className="block"><span className="label">Sale end {needDates && <Req />}</span><input type="datetime-local" className="input" max={showAt || undefined} value={f.sale_end} onChange={(e) => set('sale_end', e.target.value)} /></label>
           {!saleOk && <p className="col-span-full -mt-2 text-xs text-red-500">Sale end must be after the start.</p>}
+          {!saleBeforeShow && <p className="col-span-full -mt-2 text-xs text-red-500">The ticket sale must start and end before the event ({showText}).</p>}
+          {showAt && saleBeforeShow && <p className="col-span-full -mt-2 text-[11px] text-gray-500">Sale start and end must be before the event: {showText}.</p>}
         </div>
         {!isFree && (
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showEb} onChange={(e) => setShowEb(e.target.checked)} /> Offer an early-bird price</label>
@@ -756,12 +768,13 @@ export function TicketTypeModal({ open, onClose, eventId, slot, slots, initial, 
           <div className="grid gap-4 rounded-lg bg-tint p-4 sm:grid-cols-2">
             <label className="block"><span className="label">EB price (₹) <Req /></span><input className="input" inputMode="decimal" value={f.eb_price} onChange={(e) => set('eb_price', e.target.value.replace(/[^\d.]/g, ''))} /></label>
             <label className="block"><span className="label">EB quantity <Req /></span><input className="input" inputMode="numeric" value={f.eb_quantity} onChange={(e) => set('eb_quantity', e.target.value.replace(/\D/g, ''))} /></label>
-            <label className="block"><span className="label">EB start <Req /></span><input type="datetime-local" className="input" value={f.eb_start} onChange={(e) => set('eb_start', e.target.value)} /></label>
-            <label className="block"><span className="label">EB end <Req /></span><input type="datetime-local" className="input" value={f.eb_end} onChange={(e) => set('eb_end', e.target.value)} /></label>
+            <label className="block"><span className="label">EB start <Req /></span><input type="datetime-local" className="input" min={f.sale_start || undefined} max={f.sale_end || undefined} value={f.eb_start} onChange={(e) => set('eb_start', e.target.value)} /></label>
+            <label className="block"><span className="label">EB end <Req /></span><input type="datetime-local" className="input" min={f.sale_start || undefined} max={f.sale_end || undefined} value={f.eb_end} onChange={(e) => set('eb_end', e.target.value)} /></label>
             <p className="col-span-full text-[11px] text-gray-600">
               EB quantity is deducted from the total{qty ? ` – ${Math.max(0, qty - ebQty)} regular + ${ebQty} early-bird of ${qty}` : ''}. After the EB end or once EB tickets sell out, the regular price applies automatically.
             </p>
-            {!ebOk && <p className="col-span-full text-xs text-red-500">Early-bird needs a price not above the regular price, a quantity within the total, and a start/end date & time.</p>}
+            {!ebInSale && <p className="col-span-full text-xs text-red-500">Early-bird sale start and end must be within the ticket sale start and end.</p>}
+            {!ebOk && ebInSale && <p className="col-span-full text-xs text-red-500">Early-bird needs a price not above the regular price, a quantity within the total, and a start/end date & time.</p>}
           </div>
         )}
         {!f.id && slots.length > 1 && (
@@ -802,45 +815,65 @@ function SlotTickets({ title, collapsible, children }: { title: string; collapsi
 
 export function StepTickets({ ev, onSaved, footer, editing = true }: StepProps) {
   const [seatMode, setSeatMode] = useState<'general' | 'select'>(ev?.seat_mode || 'general')
-  const [layout, setLayout] = useState<Record<string, unknown> | null>(null)
   const [editor, setEditor] = useState(false)
+  const [mapIdx, setMapIdx] = useState(0)
   const [isFree, setIsFree] = useState(ev?.is_free || false)
   const [modal, setModal] = useState<{ open: boolean; tt: OrgTicketType | null; slot: OrgSlot | null }>({ open: false, tt: null, slot: null })
   const toast = useToast()
   const jsonRef = useRef<HTMLInputElement>(null)
-  const current = layout ?? (ev?.seat_map_layout && Object.keys(ev.seat_map_layout).length ? ev.seat_map_layout : null)
-  const plan = isSeatPlan(current) ? current : null
-  const hasLayout = !!current
-  const prices = useMemo(() => Object.fromEntries((ev?.ticket_types || []).map((t) => [t.name, String(Number(t.price))])), [ev?.ticket_types])
   const reload = async () => { if (ev) onSaved(await api<OrgEvent>(`/org/events/${ev.id}`)) }
-  // A seat map from the creator is saved straight away, so the preview below is what attendees will see.
-  const keepLayout = async (next: Record<string, unknown> | null, message: string) => {
-    if (!ev) return
-    try {
-      onSaved(await saveEvent(ev, { seat_mode: seatMode, seat_map_layout: next || {} }))
-      setLayout(null)
-      toast(message)
-    } catch (e) { toast((e as Error).message, 'error') }
-  }
   const remove = async (tt: OrgTicketType) => {
     if (!confirm(`Delete ticket “${tt.name}”?`)) return
     try { await api(`/org/ticket-types/${tt.id}`, { method: 'DELETE' }); toast('Ticket removed'); reload() } catch (e) { toast((e as Error).message, 'error') }
   }
-  const pickJson = async (f?: File | null) => {
-    if (!f) return
-    try { setLayout(JSON.parse(await f.text())); toast('Seat map imported') } catch { toast('That file is not a valid seat map export (.json).', 'error') }
-  }
   const save = async () => {
     if (!ev) throw new Error('Save event details first.')
-    const r = await saveEvent(ev, { is_free: isFree, seat_mode: seatMode, ...(layout ? { seat_map_layout: layout } : {}) })
-    setLayout(null)
+    const r = await saveEvent(ev, { is_free: isFree, seat_mode: seatMode })
     onSaved(r)
     return r
   }
+
+  /* One seat map per date & time (a single event has one). Its categories are that date's ticket types. */
+  const dates = ev ? [...ev.slots].sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time)) : []
+  const ticketsFor = (s: OrgSlot) => (ev?.ticket_types || []).filter((t) => !t.slot || t.slot === s.id)
+  const planOf = (s: OrgSlot): SeatPlan | null => {
+    if (isSeatPlan(s.seat_map_layout)) return s.seat_map_layout
+    return dates.length === 1 && isSeatPlan(ev?.seat_map_layout) ? (ev!.seat_map_layout as SeatPlan) : null
+  }
+  const maps: DatedSeatMap[] = dates.map((s) => ({
+    key: s.id, label: slotLabel(s), plan: planOf(s),
+    prices: Object.fromEntries(ticketsFor(s).map((t) => [t.name, String(Number(t.price))])),
+  }))
+  const idx = Math.min(mapIdx, Math.max(0, dates.length - 1))
+  const cur = dates[idx] as OrgSlot | undefined
+  const curPlan = cur ? planOf(cur) : null
+  const curTickets = cur ? ticketsFor(cur) : []
+  const categories: SeatTicketCategory[] = []
+  curTickets.forEach((t) => {
+    const c = categories.find((x) => x.name === t.name)
+    if (c) c.quantity += t.quantity
+    else categories.push({ name: t.name, price: Number(t.price), quantity: t.quantity })
+  })
+  const otherMaps = dates.filter((s) => s.id !== cur?.id && planOf(s)).map((s) => ({ label: slotLabel(s), plan: planOf(s)! }))
+  const keepMap = async (slot: OrgSlot, plan: SeatPlan | null, message: string) => {
+    try {
+      onSaved(await api<OrgEvent>(`/org/slots/${slot.id}/seat-map`, { method: 'PUT', body: { layout: plan || {} } }))
+      toast(message)
+    } catch (e) { toast((e as Error).message, 'error') }
+  }
+  const pickJson = async (f?: File | null) => {
+    if (!f || !cur) return
+    let plan: unknown
+    try { plan = JSON.parse(await f.text()) } catch { plan = null }
+    if (!isSeatPlan(plan)) return toast('That file is not a valid seat map export (.json).', 'error')
+    keepMap(cur, plan, 'Seat map imported')
+  }
+
   const groups = ev ? groupTickets(ev) : []
   const multi = (ev?.slots.length || 0) > 1
   const everySlotHasTickets = !!ev && (ev.ticket_types.some((t) => !t.slot) || ev.slots.every((s) => ev.ticket_types.some((t) => t.slot === s.id)))
-  const seatOk = seatMode === 'general' || hasLayout
+  const missingMaps = maps.filter((m) => !m.plan).length
+  const seatOk = seatMode === 'general' || (maps.length > 0 && missingMaps === 0)
   const table = (types: OrgTicketType[], slot: OrgSlot | null) => (
     <>
       <div className="overflow-x-auto rounded-lg border border-gray-200">
@@ -875,45 +908,10 @@ export function StepTickets({ ev, onSaved, footer, editing = true }: StepProps) 
   )
   return (
     <div>
-      <fieldset disabled={!editing} className="space-y-8">
-        <div>
-          <h4 className="mb-1 text-sm font-semibold">Seat Map configuration <Req /></h4>
-          <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-            {([['general', 'General Entry'], ['select', 'Select Your Seat']] as const).map(([v, l]) => (
-              <label key={v} className="flex items-center gap-2"><input type="radio" checked={seatMode === v} onChange={() => setSeatMode(v)} /> {l}</label>
-            ))}
-            <button type="button" className="btn-accent ml-auto text-xs" disabled={!editing || !ev} onClick={() => setEditor(true)}>
-              <BoxArrowUpRight size={11} /> {hasLayout ? 'Edit seat map' : 'Open Seat Map Creator'}
-            </button>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
-            <div>
-              <span className="label">Seat map preview {seatMode === 'select' && <Req />}</span>
-              {plan ? (
-                <SeatMapView plan={plan} prices={prices} />
-              ) : (
-                <div className="grid aspect-video place-items-center rounded-lg border-2 border-dashed border-gray-300 bg-gray-50 px-4 text-center text-xs text-gray-400" data-testid="seat-map-empty">
-                  {hasLayout ? 'Seat map file attached.' : 'Your seat map appears here, as attendees will see it, after you create it in the seat map creator.'}
-                </div>
-              )}
-            </div>
-            <div className="space-y-3 self-center rounded-lg bg-tint p-4 text-xs text-gray-600">
-              <p>{seatMode === 'general'
-                ? 'General entry (random seating). Creating a seat map is optional. Attendees can see it and point at a seat for its details, but cannot pick a seat. Without one, "View Seat Map" is hidden on your event page.'
-                : 'Select your seat: a seat map is mandatory. Attendees will see the layout and choose their seats.'}</p>
-              <button type="button" className="inline-flex items-center gap-1 font-medium text-accent hover:underline" onClick={() => jsonRef.current?.click()}><FileEarmarkCode /> {hasLayout ? 'Replace seat map file (.json)' : 'Upload seat map file (.json)'}</button>
-              {hasLayout && <p className="text-[11px] text-green-700">Seat map file attached.</p>}
-              {hasLayout && editing && (
-                <button type="button" className="inline-flex items-center gap-1 text-[11px] text-red-500 hover:underline" onClick={() => (layout ? setLayout(null) : keepLayout(null, 'Seat map removed'))}><Trash size={11} /> Remove seat map</button>
-              )}
-              <input ref={jsonRef} type="file" accept=".json,application/json" hidden onChange={(e) => { pickJson(e.target.files?.[0]); e.target.value = '' }} />
-            </div>
-          </div>
-          {!seatOk && <p className="mt-2 text-xs text-red-500">"Select Your Seat" needs a seat map – create it in the seat map creator (or upload its .json file).</p>}
-        </div>
+      <fieldset disabled={!editing} className="space-y-10">
         <div>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <h4 className="text-sm font-semibold">Ticket Type</h4>
+            <h4 className="text-sm font-semibold">Ticket Type <Req /></h4>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isFree} onChange={(e) => setIsFree(e.target.checked)} /> This is a free event (registration only)</label>
           </div>
           {!ev?.slots.length && <p className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">Add the date & time first – tickets are created for each date & time.</p>}
@@ -925,13 +923,57 @@ export function StepTickets({ ev, onSaved, footer, editing = true }: StepProps) 
             ))}
           </div>
         </div>
+        <div data-testid="seat-map-section">
+          <h4 className="mb-1 text-sm font-semibold">Seat Map configuration <Req /></h4>
+          <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+            {([['general', 'General Entry'], ['select', 'Select Your Seat']] as const).map(([v, l]) => (
+              <label key={v} className="flex items-center gap-2"><input type="radio" checked={seatMode === v} onChange={() => setSeatMode(v)} /> {l}</label>
+            ))}
+            <button type="button" className="btn-accent ml-auto text-xs" disabled={!editing || !cur || !curTickets.length} onClick={() => setEditor(true)}>
+              <BoxArrowUpRight size={11} /> {curPlan ? 'Edit seat map' : 'Open Seat Map Creator'}
+            </button>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
+            <div>
+              <span className="label">Seat map preview {seatMode === 'select' && <Req />}</span>
+              {maps.length ? (
+                <SeatMapDates maps={maps} index={idx} onIndex={setMapIdx} empty={() => (
+                  <div className="grid aspect-video place-items-center rounded-lg border-2 border-dashed border-gray-300 bg-gray-50 px-4 text-center text-xs text-gray-400" data-testid="seat-map-empty">
+                    {curTickets.length
+                      ? 'Your seat map for this date appears here, as attendees will see it, after you create it in the seat map creator.'
+                      : 'Add the ticket types for this date first – the seat map categories come from them.'}
+                  </div>
+                )} />
+              ) : (
+                <div className="grid aspect-video place-items-center rounded-lg border-2 border-dashed border-gray-300 bg-gray-50 px-4 text-center text-xs text-gray-400" data-testid="seat-map-empty">
+                  Add the date & time and the ticket types first.
+                </div>
+              )}
+            </div>
+            <div className="space-y-3 self-center rounded-lg bg-tint p-4 text-xs text-gray-600">
+              <p>{seatMode === 'general'
+                ? 'General entry (random seating). Creating a seat map is optional. Attendees can see it and point at a seat for its details, but cannot pick a seat. Without one, "View Seat Map" is hidden on your event page.'
+                : `Select your seat: a seat map is mandatory${multi ? ' for every date & time' : ''}. Attendees will see the layout and choose their seats.`}</p>
+              <p>The seat categories are your ticket types with their price. Seats marked in a category can't be more than its ticket quantity.</p>
+              {multi && <p>Each date & time has its own seat map – use the arrows under the preview to switch dates.</p>}
+              <button type="button" className="inline-flex items-center gap-1 font-medium text-accent hover:underline disabled:opacity-50" disabled={!cur || !curTickets.length} onClick={() => jsonRef.current?.click()}><FileEarmarkCode /> {curPlan ? 'Replace seat map file (.json)' : 'Upload seat map file (.json)'}</button>
+              {curPlan && <p className="text-[11px] text-green-700">Seat map attached{multi ? ' for this date' : ''}.</p>}
+              {curPlan && editing && cur && (
+                <button type="button" className="inline-flex items-center gap-1 text-[11px] text-red-500 hover:underline" onClick={() => keepMap(cur, null, 'Seat map removed')}><Trash size={11} /> Remove seat map</button>
+              )}
+              <input ref={jsonRef} type="file" accept=".json,application/json" hidden onChange={(e) => { pickJson(e.target.files?.[0]); e.target.value = '' }} />
+            </div>
+          </div>
+          {!seatOk && <p className="mt-2 text-xs text-red-500">"Select Your Seat" needs a seat map{multi ? ` for every date & time (${missingMaps} missing)` : ''} – create it in the seat map creator (or upload its .json file).</p>}
+        </div>
       </fieldset>
       {ev && (
         <TicketTypeModal open={modal.open} initial={modal.tt} slot={modal.slot} slots={ev.slots} eventId={ev.id} isFree={isFree}
           onClose={() => setModal({ open: false, tt: null, slot: null })} onSaved={reload} />
       )}
-      <SeatEditor open={editor} plan={plan} venue={ev?.venue_name || ''} onClose={() => setEditor(false)}
-        onSave={(p) => { setEditor(false); keepLayout(p as Record<string, unknown>, 'Seat map saved') }} />
+      <SeatEditor open={editor} plan={curPlan} venue={ev?.venue_name || ''} dateLabel={cur ? slotLabel(cur) : ''} categories={categories}
+        otherMaps={otherMaps} onClose={() => setEditor(false)}
+        onSave={(p) => { setEditor(false); if (cur) keepMap(cur, p, 'Seat map saved') }} />
       {footer({ valid: !!ev && ev.ticket_types.length > 0 && everySlotHasTickets && seatOk, save })}
     </div>
   )
@@ -953,17 +995,19 @@ export function useEventTypeId(ev: Pick<OrgEvent, 'subcategory_id' | 'event_type
   return sub?.types?.find((t) => t.name === ev?.event_type)?.id ?? null
 }
 
-function GuideRow({ q, value, onChange }: { q: GuideQuestion; value?: number; onChange: (v: number) => void }) {
+/** Event-guide questions are optional: only the answered ones show in the event's Terms & Conditions. */
+function GuideRow({ q, value, onChange }: { q: GuideQuestion; value?: number; onChange: (v: number | undefined) => void }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 py-4 text-sm">
       <span className="text-gray-700">{q.text}</span>
       {q.options.length <= 2 ? (
-        <span className="flex gap-4 text-xs">
+        <span className="flex items-center gap-4 text-xs">
           {q.options.map((o) => <label key={o.id} className="flex items-center gap-1.5"><input type="radio" checked={value === o.id} onChange={() => onChange(o.id)} />{o.label}</label>)}
+          {value !== undefined && <button type="button" className="text-[11px] text-gray-400 hover:text-accent" aria-label={`Clear answer: ${q.text}`} onClick={() => onChange(undefined)}>Clear</button>}
         </span>
       ) : (
-        <select className="input w-44" value={value ?? ''} onChange={(e) => onChange(Number(e.target.value))}>
-          <option value="">Select</option>
+        <select className="input w-44" value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)}>
+          <option value="">Not answered</option>
           {q.options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
         </select>
       )}
@@ -1009,7 +1053,6 @@ export function StepFeatures({ ev, onSaved, footer, editing = true, live = false
     f.some((x) => x.label === label) ? f.filter((x) => x.label !== label)
       : [...f, { label, type, options: type === 'checkbox' ? [options[0] || 'Option 1', options[1] || 'Option 2'] : type === 'dropdown' ? (options.length ? options : ['Option 1']) : [] }]
   ))
-  const allAnswered = questions.every((q) => answers[String(q.id)])
   const formOk = form.every((f) => f.type === 'text' || f.type === 'calendar' || f.options.every((o) => o.trim()))
   const save = async () => {
     const guide = Object.fromEntries(questions.filter((q) => answers[String(q.id)]).map((q) => [String(q.id), answers[String(q.id)]]))
@@ -1034,8 +1077,15 @@ export function StepFeatures({ ev, onSaved, footer, editing = true, live = false
         </label>
         <div>
           <h4 className="text-sm font-semibold">Event Guide</h4>
-          <p className="text-xs text-gray-500">Provide attendees with valuable information and address their questions. Your answers appear in the event's Terms & Conditions.</p>
-          {questions.map((q) => <GuideRow key={q.id} q={q} value={answers[String(q.id)]} onChange={(v) => setAnswers((a) => ({ ...a, [String(q.id)]: v }))} />)}
+          <p className="text-xs text-gray-500">Provide attendees with valuable information and address their questions. Answering is optional – only the questions you answer appear in the event's Terms & Conditions.</p>
+          {questions.map((q) => (
+            <GuideRow key={q.id} q={q} value={answers[String(q.id)]} onChange={(v) => setAnswers((a) => {
+              const next = { ...a }
+              if (v === undefined) delete next[String(q.id)]
+              else next[String(q.id)] = v
+              return next
+            })} />
+          ))}
           {!questions.length && <p className="py-4 text-xs text-gray-400">No guide questions for this category.</p>}
           <fieldset disabled={!editing || live}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 py-4 text-sm">
@@ -1069,7 +1119,7 @@ export function StepFeatures({ ev, onSaved, footer, editing = true, live = false
           </div>
         </fieldset>
       </fieldset>
-      {footer({ valid: !!ev && allAnswered && formOk, save })}
+      {footer({ valid: !!ev && formOk, save })}
     </div>
   )
 }
@@ -1107,6 +1157,12 @@ export function StepContact({ ev, onSaved, footer, editing = true }: StepProps) 
 }
 
 /* ---------------- Full preview before submit ---------------- */
+function seatMapNote(ev: OrgEvent) {
+  const made = ev.slots.filter((s) => isSeatPlan(s.seat_map_layout)).length || (isSeatPlan(ev.seat_map_layout) ? 1 : 0)
+  if (!made) return ''
+  return ev.slots.length > 1 ? ` · seat maps for ${made} of ${ev.slots.length} dates` : ' · seat map created'
+}
+
 export function EventPreview({ ev }: { ev: OrgEvent }) {
   const { data: meta } = useMeta()
   const typeId = useEventTypeId(ev)
@@ -1142,7 +1198,7 @@ export function EventPreview({ ev }: { ev: OrgEvent }) {
         {ev.map_link && row('Google link', <a className="text-accent hover:underline" href={ev.map_link} target="_blank" rel="noreferrer">{ev.map_link}</a>)}
       </>)}
       {section('Seat Map & Ticket', <>
-        {row('Seat map', `${ev.seat_mode === 'select' ? 'Select your seat' : 'General entry'}${isSeatPlan(ev.seat_map_layout) ? ' · seat map created' : ''}`)}
+        {row('Seat map', `${ev.seat_mode === 'select' ? 'Select your seat' : 'General entry'}${seatMapNote(ev)}`)}
         {row('Tickets', (
           <ul className="space-y-1">
             {groupTickets(ev).filter((g) => g.types.length).map((g) => (

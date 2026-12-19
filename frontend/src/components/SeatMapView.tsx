@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { ChevronLeft, ChevronRight } from 'react-bootstrap-icons'
 
 /* Plan JSON as saved by the seat map editor (public/seat-editor). */
 type Pt = { x: number; y: number }
@@ -11,7 +12,8 @@ type Area = {
   circle?: { radius: number }; ellipse?: { radius: Pt }; polygon?: { points: Pt[] }
 }
 type Zone = { id: string; name?: string; position?: Pt; rows?: Row[]; areas?: Area[] }
-type Category = { name: string; color: string; price?: string | number; note?: string }
+/** `counts_as` (Wheelchair only): the ticket category wheelchair seats are sold in, at its price. */
+type Category = { name: string; color: string; price?: string | number; note?: string; counts_as?: string }
 export type SeatPlan = { name?: string; venue_name?: string; categories?: Category[]; zones?: Zone[] }
 
 const WHEELCHAIR = '#003F87'
@@ -110,9 +112,11 @@ export default function SeatMapView({ plan, prices, className = '' }: { plan: Se
     const r = box.current?.getBoundingClientRect()
     if (r) setHover({ x: e.clientX - r.left, y: e.clientY - r.top, text })
   }
+  const wheelAs = cats.Wheelchair?.counts_as || ''
   const price = (cat?: string) => {
     if (!cat) return ''
-    const p = prices?.[cat] ?? cats[cat]?.price
+    const src = cat === 'Wheelchair' && wheelAs ? wheelAs : cat
+    const p = prices?.[src] ?? cats[src]?.price
     return p !== undefined && p !== '' && p !== null ? ` · ₹${Number(p).toLocaleString('en-IN')}` : ''
   }
 
@@ -142,7 +146,7 @@ export default function SeatMapView({ plan, prices, className = '' }: { plan: Se
                       const reserved = s.category === 'Reserved'
                       const wheel = s.category === 'Wheelchair'
                       const color = wheel ? WHEELCHAIR : reserved ? '#b5b5b5' : cats[s.category || '']?.color || '#111827'
-                      const label = `Row ${rowName} · Seat ${s.seat_number}${s.category ? ` · ${s.category}` : ''}${reserved ? '' : price(s.category)}`
+                      const label = `Row ${rowName} · Seat ${s.seat_number}${s.category ? ` · ${s.category}` : ''}${wheel && wheelAs ? ` (${wheelAs})` : ''}${reserved ? '' : price(s.category)}`
                       return (
                         <g key={s.id} transform={`translate(${s.position.x}, ${s.position.y})`} data-seat={label}
                           onMouseEnter={(e) => show(e, label)} onMouseMove={(e) => show(e, label)} style={{ cursor: 'default' }}>
@@ -175,10 +179,41 @@ export default function SeatMapView({ plan, prices, className = '' }: { plan: Se
         {(plan.categories || []).filter((c) => used[c.name]).map((c) => (
           <span key={c.name} className="flex items-center gap-1.5">
             <span className="h-3 w-3 rounded-[3px] border-[1.5px]" style={{ borderColor: c.name === 'Wheelchair' ? WHEELCHAIR : c.color, background: c.name === 'Reserved' ? RESERVED : '#fff' }} />
-            {c.name}{c.name !== 'Reserved' ? price(c.name) : ''} <span className="text-gray-400">({used[c.name]})</span>
+            {c.name}{c.name === 'Wheelchair' && wheelAs ? ` (${wheelAs})` : ''}{c.name !== 'Reserved' ? price(c.name) : ''} <span className="text-gray-400">({used[c.name]})</span>
           </span>
         ))}
       </div>
+    </div>
+  )
+}
+
+export type DatedSeatMap = { key: string | number; label: string; plan: SeatPlan | null; prices?: Record<string, string> }
+
+/**
+ * One seat map per date & time: the date of the map on top and, for several dates, arrows below
+ * to move between them. `empty` is shown for a date without a map.
+ */
+export function SeatMapDates({ maps, index, onIndex, empty }: {
+  maps: DatedSeatMap[]; index?: number; onIndex?: (i: number) => void; empty?: (m: DatedSeatMap) => ReactNode
+}) {
+  const [own, setOwn] = useState(0)
+  const i = Math.min(index ?? own, Math.max(0, maps.length - 1))
+  const go = (n: number) => { const next = (n + maps.length) % maps.length; setOwn(next); onIndex?.(next) }
+  const m = maps[i]
+  if (!m) return null
+  return (
+    <div data-testid="seat-map-dates">
+      <div className="mb-2 flex justify-end">
+        <span className="rounded-md border border-gray-200 px-2.5 py-1 text-xs font-medium text-gray-700" data-testid="seat-map-date">{m.label}</span>
+      </div>
+      {m.plan ? <SeatMapView plan={m.plan} prices={m.prices} /> : empty?.(m)}
+      {maps.length > 1 && (
+        <div className="mt-3 flex items-center justify-center gap-3 text-xs text-gray-500">
+          <button type="button" aria-label="Previous date" onClick={() => go(i - 1)} className="grid h-7 w-7 place-items-center rounded-full border border-gray-300 hover:border-accent hover:text-accent"><ChevronLeft size={12} /></button>
+          <span>{i + 1} / {maps.length}</span>
+          <button type="button" aria-label="Next date" onClick={() => go(i + 1)} className="grid h-7 w-7 place-items-center rounded-full border border-gray-300 hover:border-accent hover:text-accent"><ChevronRight size={12} /></button>
+        </div>
+      )}
     </div>
   )
 }

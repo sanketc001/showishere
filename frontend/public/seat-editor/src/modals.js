@@ -140,8 +140,113 @@
       });
     }
 
+    /*
+     * Ticket mode (ShowIsHere): a ticket category keeps the ticket's name and price (both frozen),
+     * only its note and color change. Wheelchair picks the ticket category it is sold in: its seats
+     * take that price and count towards that category's ticket quantity.
+     */
+    function openTicketCategoryModal(cat, catIndex) {
+      var isWheelchair = cat.name === 'Wheelchair';
+      var tickets = State.store.ticketCategories || [];
+      card.className = 'modal-card modal-sm';
+      var selectedColor = cat.color;
+      var chipsHtml = CATEGORY_PRESETS.map(function (c) {
+        return '<button type="button" class="palette-chip' + (c.toLowerCase() === String(selectedColor).toLowerCase() ? ' active' : '') + '" data-color="' + c + '" style="background:' + c + '"></button>';
+      }).join('');
+      var priceText = cat.price !== '' && cat.price !== undefined && cat.price !== null ? String(cat.price) : '';
+      var wheelHtml = isWheelchair
+        ? '<div class="modal-field">' +
+            '<label for="cat-counts-as">Ticket category</label>' +
+            '<select id="cat-counts-as" class="text-input">' +
+              '<option value="">Select category</option>' +
+              tickets.map(function (t) {
+                return '<option value="' + escapeHtml(t.name) + '"' + (t.name === cat.counts_as ? ' selected' : '') + '>' +
+                  escapeHtml(t.name) + ' – ₹' + escapeHtml(t.price) + '</option>';
+              }).join('') +
+            '</select>' +
+            '<small class="modal-body-text" style="display:block;margin-top:4px">Wheelchair seats are sold at this category\'s price and count in its ticket quantity.</small>' +
+          '</div>'
+        : '';
+      body.innerHTML =
+        '<h2 class="modal-title">' + (isWheelchair ? 'Edit Wheelchair category' : 'Edit category') + '</h2>' +
+        '<div class="modal-field"><label for="cat-name-input">Name</label>' +
+          '<input type="text" id="cat-name-input" class="text-input" value="' + escapeHtml(cat.name) + '" disabled /></div>' +
+        wheelHtml +
+        '<div class="modal-field"><label for="cat-price-input">Price (₹)</label>' +
+          '<input type="text" id="cat-price-input" class="text-input" value="' + escapeHtml(priceText) + '" placeholder="From the ticket category" disabled /></div>' +
+        '<div class="modal-field"><label for="cat-note-input">Note (optional)</label>' +
+          '<textarea id="cat-note-input" class="textarea-input" rows="2" placeholder="Optional note for this category...">' + escapeHtml(cat.note || '') + '</textarea></div>' +
+        (isWheelchair ? '' :
+          '<div class="modal-field"><label>Color</label>' +
+            '<div class="color-field">' +
+              '<input type="color" id="cat-color-picker" class="color-swatch-input" value="' + selectedColor + '" />' +
+              '<input type="text" id="cat-color-hex" class="color-hex-input" value="' + selectedColor + '" />' +
+            '</div>' +
+            '<div class="color-palette-presets" id="cat-presets">' + chipsHtml + '</div></div>') +
+        '<p class="modal-body-text" style="font-size:12px">' + (isWheelchair ? '' : 'Name and price come from the ticket type. ') + '</p>' +
+        '<div class="modal-footer">' +
+          '<button type="button" class="btn btn-secondary" id="cat-cancel-btn">CANCEL</button>' +
+          '<button type="button" class="btn btn-primary" id="cat-save-btn">SAVE</button>' +
+        '</div>';
+      backdrop.classList.remove('hidden');
+      var picker = document.getElementById('cat-color-picker');
+      var hex = document.getElementById('cat-color-hex');
+      var countsAs = document.getElementById('cat-counts-as');
+      var priceInput = document.getElementById('cat-price-input');
+      function syncColor(val) {
+        selectedColor = val;
+        if (picker) picker.value = val;
+        if (hex) hex.value = val;
+        document.querySelectorAll('#cat-presets .palette-chip').forEach(function (chip) {
+          chip.classList.toggle('active', chip.getAttribute('data-color').toLowerCase() === val.toLowerCase());
+        });
+      }
+      if (picker && hex) {
+        picker.addEventListener('input', function () { syncColor(picker.value); });
+        hex.addEventListener('change', function () {
+          if (/^#[0-9a-fA-F]{6}$/.test(hex.value.trim())) syncColor(hex.value.trim());
+        });
+        document.querySelectorAll('#cat-presets .palette-chip').forEach(function (chip) {
+          chip.addEventListener('click', function () { syncColor(chip.getAttribute('data-color')); });
+        });
+      }
+      function ticketPrice(name) {
+        var t = tickets.find(function (x) { return x.name === name; });
+        return t ? t.price : '';
+      }
+      if (countsAs) countsAs.addEventListener('change', function () { priceInput.value = ticketPrice(countsAs.value); });
+      function submit() {
+        var target = State.store.plan.categories[catIndex];
+        target.note = document.getElementById('cat-note-input').value.trim();
+        if (!isWheelchair) {
+          target.color = selectedColor;
+        } else {
+          var prevAs = target.counts_as || '';
+          var prevPrice = target.price;
+          var next = countsAs.value;
+          var over = State.tryCategoryChange(
+            function () { target.counts_as = next; target.price = ticketPrice(next); },
+            function () { target.counts_as = prevAs; target.price = prevPrice; }
+          );
+          if (over) {
+            alert(over.name + ' has ' + over.limit + ' tickets: with the wheelchair seats it would have ' + over.seats + ' seats. Unmark some ' + over.name + ' seats first.');
+            return;
+          }
+        }
+        State.pushHistory();
+        State.notify('plan');
+        close();
+      }
+      document.getElementById('cat-cancel-btn').addEventListener('click', close);
+      document.getElementById('cat-save-btn').addEventListener('click', submit);
+    }
+
     function openCategoryModal(existingCat, catIndex) {
       if (existingCat && existingCat.name === 'Reserved') return;
+      if (State.store.ticketCategories && existingCat && (existingCat.ticket || existingCat.name === 'Wheelchair')) {
+        openTicketCategoryModal(existingCat, catIndex);
+        return;
+      }
       card.className = 'modal-card modal-sm';
       var isEdit = !!existingCat;
       var isWheelchair = isEdit && existingCat.name === 'Wheelchair';

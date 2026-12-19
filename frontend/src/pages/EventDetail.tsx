@@ -8,12 +8,12 @@ import {
 } from 'react-bootstrap-icons'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import EventCard from '../components/EventCard'
-import SeatMapView, { isSeatPlan } from '../components/SeatMapView'
+import { isSeatPlan, SeatMapDates, type DatedSeatMap, type SeatPlan } from '../components/SeatMapView'
 import Header from '../components/layout/Header'
 import { Avatar, ErrorState, Modal, PageLoader, Spinner } from '../components/ui'
 import { api, qs } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { dateRangeYear, duration, inr, time12 } from '../lib/format'
+import { dateRangeYear, dateShort, duration, inr, time12 } from '../lib/format'
 import { useToast } from '../lib/toast'
 import type { Artist, EventCard as Ev, EventDetail as Detail } from '../lib/types'
 
@@ -166,6 +166,15 @@ export default function EventDetail() {
 
   const first = ev.slots[0]
   const last = ev.slots[ev.slots.length - 1]
+  // One seat map per date & time (older events have one for the whole event), priced from that date's tickets.
+  const priceOf = (slotId: number | null) => Object.fromEntries(ev.ticket_types.filter((t) => !t.slot || t.slot === slotId)
+    .map((t) => [t.name, String(Number(t.regular_price || t.price))]))
+  const seatMaps: DatedSeatMap[] = ev.slots.filter((s) => isSeatPlan(s.seat_map_layout)).map((s) => ({
+    key: s.id, label: `${dateShort(s.date)}, ${time12(s.start_time)}`, plan: s.seat_map_layout as SeatPlan, prices: priceOf(s.id),
+  }))
+  if (!seatMaps.length && isSeatPlan(ev.seat_map_layout)) {
+    seatMaps.push({ key: 'event', label: first ? `${dateShort(first.date)}, ${time12(first.start_time)}` : 'Seat map', plan: ev.seat_map_layout, prices: priceOf(first?.id ?? null) })
+  }
   // A single event may span several days (end_date); recurring events show first – last show date.
   const endDate = ev.schedule_type === 'single' ? (first?.end_date || first?.date) : last?.date
   const dateText = dateRangeYear(first?.date, endDate)
@@ -291,7 +300,7 @@ export default function EventDetail() {
             <button onClick={() => setModal('terms')} className="mt-6 flex w-full items-center justify-between rounded-lg border border-gray-300 px-4 py-3 text-[14px] md:mt-10 md:w-auto md:justify-start md:gap-2 md:border-0 md:p-0 md:text-[17px] md:font-medium">
               Terms &amp; Conditions <ChevronRight size={13} />
             </button>
-            {(ev.seat_map || isSeatPlan(ev.seat_map_layout)) && (
+            {(ev.seat_map || seatMaps.length > 0) && (
               <button onClick={() => setModal('seat')} className="mt-3 flex w-full items-center justify-between rounded-lg border border-gray-300 px-4 py-3 text-[14px] md:hidden">
                 <span className="flex items-center gap-2"><Grid3x3Gap /> View Seat Map</span> <ChevronRight size={13} />
               </button>
@@ -330,7 +339,7 @@ export default function EventDetail() {
                   <button onClick={book} disabled={!bookable} className="mt-4 flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#2a3fd0] text-[13px] font-medium text-white hover:bg-[#1f2fa8] disabled:bg-gray-300">
                     <ReceiptCutoff /> {soldOut ? 'Sold Out' : ev.status !== 'live' ? 'Bookings closed' : ev.is_free ? 'Register' : 'Book Tickets'}
                   </button>
-                  {(ev.seat_map || isSeatPlan(ev.seat_map_layout)) && (
+                  {(ev.seat_map || seatMaps.length > 0) && (
                     <button onClick={() => setModal('seat')} className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-md border border-[#2a3fd0]/50 text-[12.5px] text-[#2a3fd0] hover:bg-tint">
                       <Grid3x3Gap /> View Seat Map
                     </button>
@@ -401,9 +410,9 @@ export default function EventDetail() {
       </Modal>
       <Modal open={modal === 'seat'} onClose={() => setModal(null)} title="Seat Map" className="max-w-4xl">
         <div className="p-5">
-          {isSeatPlan(ev.seat_map_layout) ? (
+          {seatMaps.length ? (
             <>
-              <SeatMapView plan={ev.seat_map_layout} prices={Object.fromEntries(ev.ticket_types.map((t) => [t.name, String(Number(t.regular_price || t.price))]))} />
+              <SeatMapDates maps={seatMaps} />
               <p className="mt-3 text-xs text-gray-500">
                 {ev.seat_mode === 'select' ? 'Point at a seat to see its row, number and category.' : 'General entry – seats are not reserved. Point at a seat to see its row, number and category.'}
               </p>

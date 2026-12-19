@@ -1,8 +1,8 @@
 @wizard
 Feature: Create event wizard – step 1, Event Details
   An approved organizer starts a new event. The first step asks for the title (max 50
-  characters), category -> sub-category -> event type, up to 3 languages, the format and
-  a banner. The next step stays locked until the required fields are filled. The step tabs
+  characters), category -> sub-category -> event type, up to 3 languages, the format, the
+  full description and a banner (format and description are mandatory too). The next step stays locked until the required fields are filled. The step tabs
   only show progress: they are locked, and the organizer moves with Back and the next-step button.
 
   Background:
@@ -41,6 +41,9 @@ Feature: Create event wizard – step 1, Event Details
     And the wizard field "Event Language" should not offer "English, Bengali"
 
   Scenario: Event format, banner upload and image hints
+    Then no event format should be selected yet
+    And the wizard label "Event Format" should be marked as required
+    When I choose the event format "Live Event"
     Then the event format "Live Event" should be selected
     And the image hints should mention "16:9" and "3:4"
     When I choose the event format "Virtual Event"
@@ -49,6 +52,16 @@ Feature: Create event wizard – step 1, Event Details
     Then I should see a toast "Please choose an image file."
     When I upload a banner image
     Then the banner preview should be shown
+
+  Scenario: The event format and the full description are mandatory
+    When I fill the event details for "E2E Format And Description" except the description and format
+    Then the wizard label "Full Description" should be marked as required
+    And the wizard label "Event Format" should be marked as required
+    And the wizard's next button should be disabled
+    When I type the event description "A short description."
+    Then the wizard's next button should be disabled
+    When I choose the event format "Virtual Event"
+    Then the wizard's next button should be enabled
 
   Scenario: Next step unlocks once every required field is filled
     When I fill the event details for "E2E Wizard Unlock"

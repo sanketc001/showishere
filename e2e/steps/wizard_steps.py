@@ -63,7 +63,8 @@ def upload_banner(app) -> None:
     app.page.wait_for_timeout(300)
 
 
-def fill_details(app, title: str, cat: str = "Music", sub: str = "Concerts", etype: str | None = "Rock") -> None:
+def fill_details(app, title: str, cat: str = "Music", sub: str = "Concerts", etype: str | None = "Rock", complete: bool = True) -> None:
+    """Fills step 1. With complete=False the (mandatory) event format and description are left empty."""
     app.page.get_by_placeholder("Enter event title").fill(title)
     card(app).get_by_role("button", name=cat, exact=True).click()
     labelled(card(app), "Event Sub-Category").select_option(label=sub)
@@ -73,7 +74,9 @@ def fill_details(app, title: str, cat: str = "Music", sub: str = "Concerts", ety
     elif types.is_enabled() and types.locator("option").count() > 1:
         types.select_option(index=1)
     pick_language(app, "English")
-    card(app).get_by_placeholder("Describe your event…").fill("An end-to-end test event.")
+    if complete:
+        card(app).get_by_label("Live Event", exact=True).check()
+        card(app).get_by_placeholder("Describe your event…").fill("An end-to-end test event.")
     upload_banner(app)
     app.vars["wizard_title"] = title
 
@@ -103,10 +106,15 @@ def fill_venue(app) -> None:
 
 
 def fill_sale_dates(d, days: int = 15) -> None:
-    """Every field of the ticket form is mandatory, including the sale start and end."""
+    """Every field of the ticket form is mandatory, including the sale start and end. The sale must
+    end by the start of the show: the "Sale end" field's max is the show's start."""
     now = dt.datetime.now().replace(second=0, microsecond=0)
+    end = now + dt.timedelta(days=days)
+    show = labelled(d, "Sale end").get_attribute("max")
+    if show:
+        end = min(end, dt.datetime.fromisoformat(show))
     labelled(d, "Sale start").fill(now.strftime("%Y-%m-%dT%H:%M"))
-    labelled(d, "Sale end").fill((now + dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M"))
+    labelled(d, "Sale end").fill(end.strftime("%Y-%m-%dT%H:%M"))
 
 
 def add_ticket(app, name="Regular", price="500", qty="100") -> None:
@@ -705,6 +713,10 @@ def wz_fill_eb_past(app, price, qty):
     labelled(d, "EB price (₹)").fill(price)
     labelled(d, "EB quantity").fill(qty)
     now = dt.datetime.now().replace(second=0, microsecond=0)
+    # The early-bird offer runs inside the ticket sale, so the sale started before it.
+    sale_start = labelled(d, "Sale start")
+    if sale_start.is_enabled():
+        sale_start.fill((now - dt.timedelta(days=6)).strftime("%Y-%m-%dT%H:%M"))
     labelled(d, "EB start").fill((now - dt.timedelta(days=5)).strftime("%Y-%m-%dT%H:%M"))
     labelled(d, "EB end").fill((now - dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"))
 
@@ -876,3 +888,58 @@ def wz_reopen(app):
 @then(parsers.parse('the ticket dialog button "{label}" should be enabled'))
 def wz_dlg_btn_enabled(app, label):
     expect(dialog(app).get_by_role("button", name=label, exact=True)).to_be_enabled()
+
+
+# ---- feedback 19 Dec: mandatory description & format, optional artists, sale dates -------------
+@then("no event format should be selected yet")
+def wz_no_format(app):
+    for label in ("Live Event", "Virtual Event"):
+        expect(card(app).get_by_label(label, exact=True)).not_to_be_checked()
+
+
+@when(parsers.parse('I fill the event details for "{title}" except the description and format'))
+def wz_fill_details_partly(app, title):
+    fill_details(app, title, complete=False)
+
+
+@then(parsers.parse('the wizard label "{label}" should be marked as required'))
+def wz_label_required(app, label):
+    pat = re.compile(r"^\s*" + re.escape(label) + r"\s*\*")
+    expect(card(app).locator("span.label").filter(has_text=pat).first).to_be_visible()
+
+
+@when(parsers.parse('I type the event description "{text}"'))
+def wz_type_desc(app, text):
+    card(app).get_by_placeholder("Describe your event…").fill(text)
+
+
+@when(parsers.parse('I add the wizard ticket "{name}" priced {price} with quantity {qty}'))
+def wz_add_wizard_ticket(app, name, price, qty):
+    add_ticket(app, name, price, qty)
+
+
+@when(parsers.parse("I set the ticket sale end to {days:d} days from now"))
+def wz_sale_end_days(app, days):
+    now = dt.datetime.now().replace(second=0, microsecond=0)
+    labelled(dialog(app), "Sale end").fill((now + dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M"))
+
+
+@when(parsers.parse("I add an early-bird price {price} for {qty} tickets starting {days:d} days before the sale"))
+def wz_eb_before_sale(app, price, qty, days):
+    d = dialog(app)
+    cb = d.get_by_label("Offer an early-bird price")
+    if not cb.is_checked():
+        cb.check()
+    labelled(d, "EB price (₹)").fill(price)
+    labelled(d, "EB quantity").fill(qty)
+    start = dt.datetime.fromisoformat(labelled(d, "Sale start").input_value())
+    labelled(d, "EB start").fill((start - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M"))
+    labelled(d, "EB end").fill((start + dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"))
+
+
+@then("the ticket types should come before the seat map")
+def wz_tickets_first(app):
+    heads = [t.strip() for t in card(app).locator("h4").all_inner_texts()]
+    t = next(i for i, h in enumerate(heads) if h.startswith("Ticket Type"))
+    m = next(i for i, h in enumerate(heads) if h.startswith("Seat Map configuration"))
+    assert t < m, heads
