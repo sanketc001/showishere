@@ -11,6 +11,34 @@ CITIES = [
     ("Surat", "Gujarat", False), ("Visakhapatnam", "Andhra Pradesh", False), ("Mysuru", "Karnataka", False),
 ]
 
+
+# Every city an organizer can pick for a venue (list from the organizer team, Dec 2026).
+ALL_CITIES = [
+    "Agartala", "Agra", "Ahmedabad", "Aizawl", "Ajmer", "Akola", "Alappuzha", "Aligarh", "Alipurduar",
+    "Alwar", "Ambala", "Amravati", "Amritsar", "Anand", "Anantapur", "Asansol", "Aurangabad", "Ayodhya",
+    "Balasore", "Ballari", "Balurghat", "Bankura", "Bareilly", "Batala", "Bathinda", "Belagavi", "Bengaluru",
+    "Barrackpore", "Berhampore", "Berhampur", "Bhagalpur", "Bharatpur", "Bharuch", "Bhavnagar", "Bhilai",
+    "Bhilwara", "Bhiwani", "Bhopal", "Bhubaneswar", "Bhuj", "Bidar", "Bikaner", "Bilaspur", "Bokaro",
+    "Chandigarh", "Chennai", "Coimbatore", "Cooch Behar", "Cuddalore", "Cuttack", "Darbhanga", "Darjeeling",
+    "Davanagere", "Dehradun", "Delhi", "Deoghar", "Dewas", "Dhanbad", "Dharamshala", "Dibrugarh", "Durg",
+    "Durgapur", "Erode", "Faridabad", "Gandhinagar", "Gangtok", "Gaya", "Ghaziabad", "Gorakhpur", "Guntur",
+    "Gurugram", "Guwahati", "Gwalior", "Haldwani", "Haridwar", "Hassan", "Hazaribagh", "Hisar", "Hoshiarpur",
+    "Howrah", "Hubballi", "Hyderabad", "Imphal", "Indore", "Itanagar", "Jabalpur", "Jaipur", "Jalandhar",
+    "Jalgaon", "Jalpaiguri", "Jammu", "Jamnagar", "Jamshedpur", "Jhansi", "Jodhpur", "Jorhat", "Kakinada",
+    "Kalaburagi", "Kalyani", "Kannur", "Kanpur", "Karnal", "Khandwa", "Kishangarh", "Kochi", "Kohima",
+    "Kolhapur", "Kolkata", "Kollam", "Kota", "Kottayam", "Kozhikode", "Kurnool", "Latur", "Leh", "Lucknow",
+    "Ludhiana", "Madurai", "Malappuram", "Malda", "Manali", "Mangaluru", "Margao", "Mathura", "Meerut",
+    "Mehsana", "Mohali", "Moradabad", "Morbi", "Mumbai", "Muzaffarnagar", "Muzaffarpur", "Mysuru", "Nadiad",
+    "Nagpur", "Nanded", "Nashik", "Navi Mumbai", "Nellore", "Noida", "Palakkad", "Palampur", "Panaji",
+    "Panchkula", "Panipat", "Pathankot", "Patiala", "Patna", "Pondicherry", "Prayagraj", "Pune", "Puri",
+    "Purnea", "Raipur", "Rajamahendravaram", "Rajkot", "Ranchi", "Ratlam", "Rewa", "Rishikesh", "Rohtak",
+    "Rourkela", "Sagar", "Salem", "Sambalpur", "Sangli", "Satara", "Satna", "Shillong", "Shimla",
+    "Shivamogga", "Sikar", "Silchar", "Siliguri", "Solapur", "Srinagar", "Surat", "Thane", "Thanjavur",
+    "Thiruvananthapuram", "Thoothukudi", "Thrissur", "Tinsukia", "Tiruchirappalli", "Tirunelveli", "Tirupati",
+    "Tiruppur", "Tumakuru", "Udaipur", "Udupi", "Ujjain", "Vadodara", "Valsad", "Vapi", "Varanasi", "Vellore",
+    "Vijayawada", "Visakhapatnam", "Yamunanagar",
+]
+
 # category name -> (icon, [(section, subcategory), ...])
 CATEGORIES = [
     ("Music", "music", [("events", "Music Shows"), ("events", "Concerts"), ("activities", "Jamming")]),
@@ -173,7 +201,7 @@ EVENTS = [
         "title": "Sunrise Yoga by the Lake", "org": "sih", "category": "Arts & Culture", "sub": ("activities", "Yoga"),
         "type": "Wellness", "city": "Kolkata", "venue": "Rabindra Sarobar", "address": "Southern Avenue", "pin": "700029",
         "lat": 22.5120, "lng": 88.3630, "days": [2, 9], "time": "06:00", "end": "07:30", "langs": "English, Hindi",
-        "age": 10, "artists": ["Leela Menon"], "tickets": [("Free Pass", "", 0, 80)], "free": True,
+        "age": 10, "artists": ["Leela Menon"], "tickets": [("Free Pass", "", 0, 80)], "free": True, "package": "free",
         "views": 25, "tags": ["yoga", "wellness", "free"], "palette": "sunrise", "sold": 30, "setting": "outdoor",
         "about": "Start your weekend with a guided 90-minute yoga and breathwork session by the lake. Mats provided.",
     },

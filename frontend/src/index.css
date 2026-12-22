@@ -36,6 +36,8 @@
   button:disabled { cursor: not-allowed; }
   input, select, textarea { @apply outline-none; }
   ::selection { background: #c9dbff; }
+  /* A fieldset is min-width: min-content by default, so a wide table inside pushed the page sideways on phones. */
+  fieldset { min-width: 0; }
 }
 
 @utility btn {

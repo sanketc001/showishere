@@ -158,7 +158,7 @@ export default function Details() {
   const create = useMutation({
     mutationFn: () => api<Order>('/orders/create', {
       body: {
-        event: slug, slot: selection?.slot, items, coupon: appliedCoupon || undefined,
+        event: slug, slot: selection?.slot, items, coupon: appliedCoupon || undefined, seats: selection?.seats,
         attendees: attendees.map((a) => ({ ...a, answers: (ev?.attendee_form || []).map((f) => ({ label: f.label, answer: a.answers?.[f.label] || '' })) })),
       },
     }),
@@ -175,7 +175,8 @@ export default function Details() {
   if (error || !ev) return <><BookingHeader step={2} /><ErrorState message={(error as Error)?.message || 'Event not found'} /></>
 
   const slot = ev.slots.find((s) => s.id === selection.slot) || ev.slots[0]
-  const slotLabel = slot ? `${dateLong(slot.date)} | ${time12(slot.start_time)}` : ''
+  const seatText = selection.seats?.length ? ` | Seat${selection.seats.length > 1 ? 's' : ''}: ${selection.seats.join(', ')}` : ''
+  const slotLabel = (slot ? `${dateLong(slot.date)} | ${time12(slot.start_time)}` : '') + seatText
   const allSaved = saved.length === qty && saved.every(Boolean)
   const isFree = ev.is_free || (quoteQ.data && quoteQ.data.subtotal === 0)
 
@@ -246,7 +247,7 @@ export default function Details() {
 
   return (
     <div className="relative min-h-screen bg-[#f6f9fe]">
-      <BookingHeader step={isFree ? undefined : 2} title={isFree ? ev.title : undefined} subtitle={isFree ? `${ev.venue_name} | ${slotLabel}` : undefined} onBack={() => nav(`/book/${slug}`)} />
+      <BookingHeader step={isFree ? undefined : 2} title={isFree ? ev.title : undefined} subtitle={isFree ? `${ev.venue_name} | ${slotLabel}` : undefined} onBack={() => nav(`/book/${slug}${selection.seats?.length ? '/seats' : ''}`)} />
       <Dots className="left-4 top-72 hidden md:grid" />
       <Wave className="right-0 top-[440px] hidden md:block" />
 

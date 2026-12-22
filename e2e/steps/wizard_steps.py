@@ -129,6 +129,12 @@ def add_ticket(app, name="Regular", price="500", qty="100") -> None:
     app.settle(800)
 
 
+def set_min_age(app, label: str = "All ages") -> None:
+    """The minimum age limit is mandatory ("All ages" has to be picked on purpose)."""
+    labelled(card(app), "Minimum Age Limit").select_option(label=label)
+    app.page.wait_for_timeout(150)
+
+
 def guide_rows(app) -> Locator:
     return card(app).locator("div.border-b.py-4").filter(has=app.page.locator("input[type=radio], select"))
 
@@ -168,6 +174,7 @@ def build_until(app, target: str, title: str | None = None, cat: str = "Music", 
     go_next(app)
     if target == "Event Features":
         return
+    set_min_age(app)
     answer_guide(app)
     go_next(app)
 
@@ -595,7 +602,7 @@ def wz_schedule(app, label):
 
 @when(parsers.parse('I choose the repeat "{mode}"'))
 def wz_repeat(app, mode):
-    card(app).get_by_role("button", name=mode.lower(), exact=True).click()
+    card(app).get_by_role("button", name=mode, exact=True).click()
 
 
 @when(parsers.parse("I set a daily run from {a:d} to {b:d} days from now"))
@@ -767,7 +774,8 @@ def wz_every_group(app, name):
 
 @when("I tick that this is a free event")
 def wz_free_event(app):
-    card(app).get_by_label("This is a free event (registration only)").check()
+    # Ticking it opens the package dialog; the box is ticked once a package is picked.
+    card(app).get_by_label("This is a free event (registration only)").click()
 
 
 @then("the ticket price should be fixed at 0")
@@ -781,8 +789,8 @@ def wz_price_zero(app):
 @then(parsers.parse('the minimum age choices should run from "{low}" to "{high}"'))
 def wz_ages(app, low, high):
     opts = labelled(card(app), "Minimum Age Limit").locator("option").all_inner_texts()
-    assert opts[0] == "All ages", opts
-    assert opts[1] == low and opts[-1] == high, (opts[1], opts[-1])
+    assert opts[0] == "Select age limit" and opts[1] == "All ages", opts
+    assert opts[2] == low and opts[-1] == high, (opts[2], opts[-1])
     assert "2 yrs" not in opts and "81 yrs" not in opts
 
 

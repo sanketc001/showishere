@@ -1,12 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
 import { useState } from 'react'
-import { ChevronDown, ChevronUp, PencilFill, PlusLg, Search, XLg } from 'react-bootstrap-icons'
+import { ChevronDown, ChevronUp, PencilFill, Search, XLg } from 'react-bootstrap-icons'
 import { ErrorState, PageLoader } from '../../../components/ui'
 import { api } from '../../../lib/api'
 import { useToast } from '../../../lib/toast'
 import { eventMode, FrozenNotice, orgKeys, useEventId, useOrgEvent } from '../shared'
-import type { OrgSlot, OrgTicketType } from '../types'
+import { isFreePackage, type OrgSlot, type OrgTicketType } from '../types'
 import { fmtDT, groupTickets, slotLabel, TicketTypeModal } from '../wizard/steps'
 
 export default function Tickets() {
@@ -34,6 +34,8 @@ export default function Tickets() {
   const live = mode === 'live'
   const match = (t: OrgTicketType) => t.name.toLowerCase().includes(q.toLowerCase())
   const groups = groupTickets(ev)
+  // Free package: no pausing and no quantity editor.
+  const freePkg = isFreePackage(ev)
   return (
     <div>
       <FrozenNotice mode={mode} />
@@ -44,14 +46,14 @@ export default function Tickets() {
             <Search className="text-gray-500" size={13} />
             <input className="w-40 text-sm outline-none" placeholder="Search Tickets" value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
-          {editable && ev.slots.length > 0 && <button className="btn-accent" onClick={() => setModal({ open: true, tt: null, slot: ev.slots.length === 1 ? ev.slots[0] : null })}><PlusLg /> Add ticket</button>}
         </div>
       </div>
       <p className="mb-4 text-xs text-gray-500">
         Each table lists the tickets sold for that date & time. <b>Pause</b> hides a ticket from buyers without deleting it.
         {' '}While an early-bird offer runs, its quantity is taken out of the ticket's quantity; unsold early-bird tickets go back to it when the offer ends.
-        {live && ' For a live event the ticket name and price are fixed; you can change the quantity or add an early-bird offer. Offline tickets have their own quantity.'}
+        {live && !freePkg && ' For a live event the ticket name and price are fixed; you can change the quantity or add an early-bird offer. Offline tickets have their own quantity.'}
       </p>
+      {freePkg && <p className="mb-4 rounded-md bg-tint px-3 py-2 text-xs text-accent" data-testid="free-package-note">Free package: tickets can't be paused or edited here. The Premium package adds the ticket quantity editor.</p>}
       <div className="space-y-4">
         {groups.map((g) => {
           const key = String(g.slot?.id ?? 'all')
@@ -89,7 +91,7 @@ export default function Tickets() {
                           <td className="px-3 py-4 text-xs">{fmtDT(t.eb_start)}</td>
                           <td className="px-3 py-4 text-xs">{fmtDT(t.eb_end)}</td>
                           <td className="px-3 py-4">
-                            <div className="flex items-center justify-end gap-2">
+                            {!freePkg && <div className="flex items-center justify-end gap-2">
                               <button
                                 disabled={!editable || pause.isPending}
                                 onClick={() => t.is_paused && pause.mutate({ tt: t, paused: false })}
@@ -102,16 +104,13 @@ export default function Tickets() {
                               >Pause</button>
                               {editable && <button aria-label="Edit ticket" className="p-1.5 text-brand hover:text-accent" onClick={() => setModal({ open: true, tt: t, slot: g.slot })}><PencilFill size={13} /></button>}
                               {mode === 'draft' && <button aria-label="Delete ticket" className="p-1.5 text-gray-400 hover:text-red-500" onClick={() => remove(t)}><XLg size={12} /></button>}
-                            </div>
+                            </div>}
                           </td>
                         </tr>
                       ))}
                       {!types.length && <tr><td colSpan={11} className="py-8 text-center text-xs text-gray-400">No tickets found.</td></tr>}
                     </tbody>
                   </table>
-                  {editable && g.slot && (
-                    <button className="mt-2 inline-flex items-center gap-1 px-3 text-xs font-medium text-accent" onClick={() => setModal({ open: true, tt: null, slot: g.slot })}><PlusLg size={10} /> Add ticket for this date</button>
-                  )}
                 </div>
               )}
             </section>

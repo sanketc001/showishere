@@ -3,7 +3,7 @@ Feature: Live event – details and tickets
   On a live event only the title, description, artists, banner, minimum age, event guide
   and contact can be changed, and the change goes to the admin for approval. Dates and the
   venue are fixed. Ticket names and prices are fixed; the quantity and early-bird offer can
-  change, tickets can be paused but not deleted.
+  change, tickets can be paused but not deleted, and no new ticket type can be added.
 
   Background:
     Given I am logged in as the approved organizer
@@ -45,6 +45,7 @@ Feature: Live event – details and tickets
   Scenario: Live ticket – name and price frozen, quantity editable, no delete
     When I open the event tab "Tickets"
     Then I should see "For a live event the ticket name and price are fixed"
+    And there should be no "Add ticket" button
     And no ticket can be deleted
     When I note how many "Regular" tickets are sold
     And I edit the ticket "Regular"

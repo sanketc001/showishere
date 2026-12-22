@@ -19,7 +19,7 @@ from rest_framework.response import Response
 from accounts.models import OTP
 from catalog.models import Artist, CancellationRequest, Discount, Event, EventSlot, Organizer, TicketType
 from catalog.serializers import ArtistSerializer
-from catalog.services import is_seat_plan, seat_map_problems, slot_ticket_types
+from catalog.services import free_package_problems, is_seat_plan, package_fee, seat_map_problems, slot_ticket_types
 from config.utils import money
 from orders.models import CheckinLog, CheckinStaff, Gate, Notification, Order, PayoutRequest, Ticket, Transaction
 from orders.tickets import email_tickets
@@ -81,6 +81,16 @@ def frozen(ev, allowed=("draft", "live")):
     if mode in allowed:
         return None
     return Response({"detail": FROZEN_MSG[mode], "mode": mode}, status=400)
+
+
+FREE_PACKAGE_MSG = "Not available on the Free package."
+
+
+def free_blocked(ev, what=FREE_PACKAGE_MSG):
+    """Response(400) for features the Free package doesn't include, else None."""
+    if ev.free_package:
+        return Response({"detail": what, "package": "free"}, status=400)
+    return None
 
 
 def page(qs, request, size=10):
@@ -469,7 +479,18 @@ def event_detail(request, event_id):
             return _live_edit(request, ev, data)
         ser = EventWriteSerializer(ev, data=data, partial=True)
         ser.is_valid(raise_exception=True)
-        ev = ser.save()
+        is_free = ser.validated_data.get("is_free", ev.is_free)
+        package = ser.validated_data.get("package", ev.package) if is_free else ""
+        seat_mode = ser.validated_data.get("seat_mode", ev.seat_mode)
+        if is_free and package == Event.Package.FREE and seat_mode == Event.SeatMode.SELECT:
+            return Response({"detail": "The Free package has general entry only – \"Select Your Seat\" needs the Premium package."}, status=400)
+        ev = ser.save(package=package)
+        if not ev.is_free and ev.package_payment:
+            ev.package_payment = {}
+            ev.save(update_fields=["package_payment"])
+        if ev.is_free:
+            # A free event's tickets are free.
+            ev.ticket_types.exclude(price=0, eb_price=None).update(price=0, eb_price=None, eb_quantity=0)
         _save_images(ev, request)
     return Response(EventOrgDetailSerializer(ev, context={"request": request}).data)
 
@@ -665,6 +686,12 @@ def validate_for_submit(ev):
             errors.append("a seat map for every date & time (Select your seat)" if len(slots) > 1 else "a seat map (Select your seat)")
     if not ev.description.strip():
         errors.append("the full description")
+    if ev.min_age is None:
+        errors.append("the minimum age limit")
+    if ev.is_free and not ev.package:
+        errors.append("a package for the free event (Free or Premium)")
+    if ev.free_package:
+        errors.extend(free_package_problems(ev))
     if len(ev.title) > Event.TITLE_MAX:
         errors.append(f"a title within {Event.TITLE_MAX} characters")
     if not (ev.contact_name and ev.contact_phone):
@@ -683,6 +710,8 @@ def event_submit(request, event_id):
     errors = validate_for_submit(ev)
     if errors:
         return Response({"detail": "Please add: " + ", ".join(errors) + "."}, status=400)
+    if ev.needs_package_payment:
+        return Response({"detail": "Pay the Premium package fee to submit this event.", "payment_required": True}, status=402)
     from config import notify
 
     ev.status = Event.Status.PENDING
@@ -691,6 +720,39 @@ def event_submit(request, event_id):
     ev.save()
     notify.event_submitted(ev)
     Notification.objects.create(user=request.user, title="Event submitted", body=f"{ev.title} is pending approval.", link="/organizer/events")
+    return Response(EventOrgDetailSerializer(ev, context={"request": request}).data)
+
+
+PAY_METHODS = ("UPI", "CARD", "NETBANKING", "WALLET")
+
+
+@org_api(["GET", "POST"])
+def package_payment(request, event_id):
+    """Premium package (free events): ₹500 + 18% GST, paid by the organizer before submitting."""
+    import re
+
+    ev = my_event(request, event_id)
+    org = request.user.organizer
+    if request.method == "GET":
+        return Response({"fee": package_fee(org), "payment": ev.package_payment or None, "required": ev.needs_package_payment})
+    if not (ev.is_free and ev.package == Event.Package.PREMIUM):
+        return Response({"detail": "Only a free event on the Premium package has a package fee."}, status=400)
+    if not ev.needs_package_payment:
+        return Response({"detail": "The Premium package is already paid."}, status=400)
+    if ev.status not in (Event.Status.DRAFT, Event.Status.REJECTED):
+        return Response({"detail": "This event was already submitted."}, status=400)
+    method = request.data.get("method", "UPI")
+    if method not in PAY_METHODS:
+        return Response({"detail": "Choose a payment method."}, status=400)
+    if method == "UPI" and not re.match(r"^[\w.\-]{2,}@[a-zA-Z]{2,}$", request.data.get("upi_id", "")):
+        return Response({"detail": "Enter a valid UPI ID (e.g. name@bank)."}, status=400)
+    if method == "CARD" and len(re.sub(r"\D", "", request.data.get("card_number", ""))) < 12:
+        return Response({"detail": "Enter a valid card number."}, status=400)
+    ev.package_payment = {**package_fee(org), "method": method, "paid_at": timezone.now().isoformat(),
+                          "reference": f"PKG{ev.id}{timezone.now().strftime('%y%m%d%H%M%S')}"}
+    ev.save(update_fields=["package_payment", "updated_at"])
+    Notification.objects.create(user=request.user, title="Premium package paid",
+                                body=f"₹{ev.package_payment['total']} for {ev.title}.", link=f"/organizer/events/{ev.id}/edit")
     return Response(EventOrgDetailSerializer(ev, context={"request": request}).data)
 
 
@@ -713,6 +775,7 @@ def event_duplicate(request, event_id):
         ev.views = 0
         ev.published_at = None
         ev.is_promoted = ev.is_featured = False
+        ev.package_payment = {}
         ev.save()
         ev.artists.set(artists)
         for s in slots:
@@ -771,7 +834,8 @@ def event_cancel(request, event_id):
 def ticket_types(request, event_id):
     ev = my_event(request, event_id)
     if request.method == "POST":
-        blocked = frozen(ev)
+        # New ticket types only while drafting; a live event changes the existing ones.
+        blocked = frozen(ev, ("draft",))
         if blocked:
             return blocked
         data = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
@@ -785,6 +849,16 @@ def ticket_types(request, event_id):
         targets = [s.id for s in slots] if copy_all and slots else [int(slot_id) if slot_id else None]
         if not slot_id and not copy_all and len(slots) > 1:
             return Response({"detail": "Choose the date & time for this ticket."}, status=400)
+        if ev.free_package:
+            try:
+                qty = int(data.get("quantity") or 0)
+            except (TypeError, ValueError):
+                qty = 0
+            if qty > Event.FREE_PACKAGE_LIMIT:
+                return Response({"detail": f"The Free package allows up to {Event.FREE_PACKAGE_LIMIT} registrations per ticket."}, status=400)
+            taken = ev.ticket_types.filter(slot__isnull=True).exists() or ev.ticket_types.filter(slot_id__in=[t for t in targets if t]).exists()
+            if taken or (copy_all and ev.ticket_types.exists()):
+                return Response({"detail": "The Free package allows only 1 ticket type per date & time."}, status=400)
         with transaction.atomic():
             for sid in targets:
                 ser = TicketTypeOrgSerializer(data={**data, "slot": sid}, context={"event": ev})
@@ -813,7 +887,11 @@ def ticket_type_detail(request, ticket_id):
     blocked = frozen(tt.event)
     if blocked:
         return blocked
+    if tt.event.free_package and mode == "live":
+        return Response({"detail": "On the Free package a live event's tickets can't be paused or edited."}, status=400)
     data = dict(request.data)
+    if tt.event.free_package and "quantity" in data and int(data["quantity"] or 0) > Event.FREE_PACKAGE_LIMIT:
+        return Response({"detail": f"The Free package allows up to {Event.FREE_PACKAGE_LIMIT} registrations per ticket."}, status=400)
     if mode == "live":
         data.pop("slot", None)
         if "name" in data and str(data["name"]).strip() != tt.name:
@@ -838,7 +916,7 @@ def ticket_type_detail(request, ticket_id):
 def discounts(request, event_id):
     ev = my_event(request, event_id)
     if request.method == "POST":
-        blocked = frozen(ev)
+        blocked = frozen(ev) or free_blocked(ev, "Discounts are not available on the Free package.")
         if blocked:
             return blocked
         ser = DiscountSerializer(data=request.data)
@@ -859,7 +937,7 @@ def discounts(request, event_id):
 @org_api(["PATCH", "DELETE"])
 def discount_detail(request, discount_id):
     d = get_object_or_404(Discount, pk=discount_id, event__organizer=request.user.organizer)
-    blocked = frozen(d.event)
+    blocked = frozen(d.event) or free_blocked(d.event, "Discounts are not available on the Free package.")
     if blocked:
         return blocked
     if request.method == "DELETE":
@@ -998,7 +1076,7 @@ def attendees(request, event_id):
 @org_api(["POST"])
 def add_offline(request, event_id):
     ev = my_event(request, event_id)
-    blocked = frozen(ev, ("live",))
+    blocked = frozen(ev, ("live",)) or free_blocked(ev, "Offline tickets are not available on the Free package.")
     if blocked:
         return blocked
     tt = get_object_or_404(TicketType, pk=request.data.get("ticket_type"), event=ev)
@@ -1079,7 +1157,7 @@ def offline_tickets_pdf(request, event_id):
 @org_api(["POST"])
 def ticket_resend(request, code):
     t = _org_ticket(request, code)
-    blocked = frozen(t.order.event, ("live",))
+    blocked = frozen(t.order.event, ("live",)) or free_blocked(t.order.event, "Resending tickets is not available on the Free package.")
     if blocked:
         return blocked
     sent = email_tickets(t.order, t.attendee_email or t.order.buyer_email)
@@ -1167,6 +1245,10 @@ def gates(request, event_id):
         if blocked:
             return blocked
         name = (request.data.get("name") or "").strip()
+        if ev.free_package:
+            if ev.gates.exists():
+                return Response({"detail": "The Free package has 1 gate only."}, status=400)
+            name = Event.FREE_PACKAGE_GATE
         if not name:
             return Response({"detail": "Gate name is required."}, status=400)
         if ev.gates.filter(name__iexact=name).exists():
@@ -1185,7 +1267,7 @@ def gate_detail(request, gate_id):
     if request.method == "DELETE":
         g.delete()
         return Response(status=204)
-    if "name" in request.data:
+    if "name" in request.data and not g.event.free_package:
         g.name = request.data["name"][:60]
         g.save()
     if "ticket_types" in request.data:
@@ -1200,6 +1282,8 @@ def staff(request, event_id):
         blocked = frozen(ev)
         if blocked:
             return blocked
+        if ev.free_package and ev.staff.exists():
+            return Response({"detail": "The Free package has 1 check-in staff only."}, status=400)
         ser = StaffSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         gate = ser.validated_data.get("gate")

@@ -170,6 +170,11 @@ def quote(event, items, coupon=None, user=None, offline=False, slot=None):
         raise QuoteError("Select at least one ticket.")
     if total_qty > 10 and not offline:
         raise QuoteError("You can add up to 10 tickets only.")
+    if event.free_package and not offline:
+        if total_qty > 1:
+            raise QuoteError("You can register 1 ticket only for this event.")
+        if user is not None and getattr(user, "is_authenticated", False) and already_registered(event, user):
+            raise QuoteError("You have already registered for this event.")
 
     discount_amount = Decimal("0")
     discount = None
@@ -259,3 +264,108 @@ def seat_map_problems(layout, ticket_types):
         qty[t.name] = qty.get(t.name, 0) + t.quantity
     counts = seat_category_counts(layout)
     return [f"{name}: {counts[name]} seats for {q} tickets" for name, q in qty.items() if counts.get(name, 0) > q]
+
+
+def already_registered(event, user):
+    """Free package: one registration per account for the event."""
+    from orders.models import Ticket
+
+    return Ticket.objects.filter(order__event=event, order__user=user, order__status="paid").exclude(status="cancelled").exists()
+
+
+# ---- organizer packages (free events) ---------------------------------------------
+PREMIUM_PACKAGE_FEE = Decimal("500.00")
+PACKAGE_GST_RATE = Decimal("0.18")
+HOME_STATE = "west bengal"  # ShowIsHere is registered in West Bengal: CGST + SGST inside it, IGST outside
+
+
+def package_fee(org):
+    """Premium package fee: ₹500 + 18% GST. Organizer billing state West Bengal → CGST 9% + SGST 9%,
+    any other state → IGST 18%."""
+    taxable = PREMIUM_PACKAGE_FEE
+    intra = (getattr(org, "state", "") or "").strip().lower() == HOME_STATE
+    gst = money(taxable * PACKAGE_GST_RATE)
+    half = money(gst / 2)
+    return {
+        "taxable": str(money(taxable)),
+        "gst_type": "CGST + SGST" if intra else "IGST",
+        "cgst": str(half) if intra else "0.00",
+        "sgst": str(gst - half) if intra else "0.00",
+        "igst": "0.00" if intra else str(gst),
+        "total": str(money(taxable + gst)),
+        "state": getattr(org, "state", "") or "",
+    }
+
+
+def free_package_problems(event):
+    """Why a free-package event can't be submitted (empty = fine)."""
+    out = []
+    if event.seat_mode == Event.SeatMode.SELECT:
+        out.append("General entry only (Free package)")
+    types = list(event.ticket_types.all())
+    if any(t.quantity > Event.FREE_PACKAGE_LIMIT for t in types):
+        out.append(f"at most {Event.FREE_PACKAGE_LIMIT} registrations per ticket (Free package)")
+    shared = [t for t in types if not t.slot_id]
+    per_slot = {}
+    for t in types:
+        if t.slot_id:
+            per_slot[t.slot_id] = per_slot.get(t.slot_id, 0) + 1
+    if len(shared) > 1 or (shared and per_slot) or any(n > 1 for n in per_slot.values()):
+        out.append("only 1 ticket type per date & time (Free package)")
+    return out
+
+
+# ---- select your seat ---------------------------------------------------------------
+SEAT_HOLD_MINUTES = 15  # an unpaid booking keeps its seats this long
+
+
+def taken_seats(event, slot=None):
+    """{slot_id: [seat labels]} booked on the seat map: paid bookings, plus unpaid ones still being paid."""
+    from orders.models import Ticket
+
+    hold_from = timezone.now() - dt.timedelta(minutes=SEAT_HOLD_MINUTES)
+    qs = (Ticket.objects.filter(order__event=event).exclude(seat="").exclude(status="cancelled")
+          .filter(Q(order__status="paid") | Q(order__status="pending", order__created_at__gte=hold_from)))
+    if slot is not None:
+        qs = qs.filter(order__slot=slot)
+    out = {}
+    for slot_id, seat in qs.values_list("order__slot_id", "seat"):
+        out.setdefault(slot_id, []).append(seat)
+    return out
+
+
+def seat_label(row, seat):
+    """How a booked seat is written on the ticket: "<row>-<seat number>", e.g. A-5 (same as the frontend)."""
+    return f"{(row or {}).get('row_label') or (row or {}).get('row_number') or ''}-{(seat or {}).get('seat_number', '')}"
+
+
+def plan_seats(layout):
+    """{seat label: ticket category} for every bookable seat of a seat map. Reserved seats aren't sold;
+    wheelchair seats are sold in the Wheelchair category's `counts_as` ticket category."""
+    out = {}
+    if not is_seat_plan(layout):
+        return out
+    wheel_as = next((c.get("counts_as") or "" for c in layout.get("categories") or []
+                     if isinstance(c, dict) and c.get("name") == WHEELCHAIR), "")
+    for z in layout["zones"]:
+        for r in (z or {}).get("rows") or []:
+            for st in (r or {}).get("seats") or []:
+                cat = (st or {}).get("category") or ""
+                if not cat or cat == RESERVED:
+                    continue
+                if cat == WHEELCHAIR:
+                    if not wheel_as:
+                        continue
+                    cat = wheel_as
+                out[seat_label(r, st)] = cat
+    return out
+
+
+def slot_plan(slot):
+    """The seat map of a date & time (older single-date events keep it on the event)."""
+    if is_seat_plan(slot.seat_map_layout):
+        return slot.seat_map_layout
+    ev = slot.event
+    if is_seat_plan(ev.seat_map_layout) and ev.slots.count() == 1:
+        return ev.seat_map_layout
+    return None

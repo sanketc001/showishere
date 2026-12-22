@@ -43,6 +43,7 @@ const Coupons = lazyPage(() => import('./pages/Coupons'))
 const InfoPage = lazyPage(() => import('./pages/InfoPage'))
 const NotFound = lazyPage(() => import('./pages/NotFound'))
 const SelectTickets = lazyPage(() => import('./pages/booking/SelectTickets'))
+const SelectSeats = lazyPage(() => import('./pages/booking/SelectSeats'))
 const Details = lazyPage(() => import('./pages/booking/Details'))
 const Payment = lazyPage(() => import('./pages/booking/Payment'))
 const Confirmation = lazyPage(() => import('./pages/booking/Confirmation'))
@@ -78,6 +79,7 @@ export default function App() {
             <Route path="*" element={<NotFound />} />
           </Route>
           <Route path="book/:slug" element={<SelectTickets />} />
+          <Route path="book/:slug/seats" element={<SelectSeats />} />
           <Route path="book/:slug/details" element={<Details />} />
           <Route path="pay/:bookingId" element={<Payment />} />
           <Route path="booking/:bookingId" element={<Confirmation />} />

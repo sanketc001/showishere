@@ -176,9 +176,9 @@ def sm_public_click(app, seat, row):
 @then("no seat should be selected in the event seat map")
 def sm_public_none_selected(app):
     m = public_map(app)
-    expect(m.locator("[aria-pressed=true], [aria-selected=true], .is-selected")).to_have_count(0)
-    # A general-entry map has no seat buttons at all.
-    expect(m.get_by_role("button")).to_have_count(0)
+    expect(m.locator("[aria-pressed=true], [aria-selected=true], .is-selected, [data-state=picked]")).to_have_count(0)
+    # A general-entry map has no seat buttons at all (only the zoom buttons).
+    expect(m.locator("[data-seat] button, [data-seat][role=button], [data-state]")).to_have_count(0)
 
 
 # ---- feedback 19 Dec: categories from ticket types, a seat map per date ------------------------

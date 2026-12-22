@@ -86,6 +86,7 @@ def tickets_pdf(tickets):
         rows = [
             ("Attendee", t.attendee_name or order.buyer_name or "Guest"),
             ("Ticket", f"{t.ticket_type.name}{' · ' + t.ticket_type.seats_label if t.ticket_type.seats_label else ''}"),
+            *([("Seat", t.seat)] if t.seat else []),
             ("Ticket ID", t.code),
             ("Price", "Free" if not t.price else f"INR {t.price}"),
             ("Organizer", event.organizer.name),

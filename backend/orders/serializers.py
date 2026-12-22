@@ -13,7 +13,7 @@ class TicketSerializer(serializers.ModelSerializer):
     class Meta:
         model = Ticket
         fields = [
-            "id", "code", "ticket_type", "seats_label", "price", "attendee_name", "attendee_email",
+            "id", "code", "ticket_type", "seats_label", "seat", "price", "attendee_name", "attendee_email",
             "attendee_phone", "status", "is_offline", "checked_in_at", "is_early_bird",
         ]
 

@@ -7,7 +7,7 @@ import { api, download, qs } from '../../../lib/api'
 import { dateLong, inr, time12 } from '../../../lib/format'
 import { useToast } from '../../../lib/toast'
 import { FrozenNotice, Menu, TicketPill, useEventId, useOrgEvent, type EventMode } from '../shared'
-import type { AttendeeRow, PageMeta } from '../types'
+import { isFreePackage, type AttendeeRow, type PageMeta } from '../types'
 
 type Resp = {
   mode: EventMode; total: number; online: AttendeeRow[]; online_meta: PageMeta; form_labels: string[]
@@ -135,6 +135,8 @@ export default function Attendees() {
   const mode = data.mode
   const live = mode === 'live'
   const labels = data.form_labels || []
+  // Free package: no resending tickets, no offline tickets.
+  const freePkg = isFreePackage(ev)
 
   return (
     <div>
@@ -147,12 +149,16 @@ export default function Attendees() {
             <Search size={12} className="text-gray-400" />
           </label>
           <button className="btn-outline py-2 text-xs" disabled={mode === 'pending'} onClick={() => download(`/org/events/${id}/attendees/export`, `attendees-${ev?.slug || id}.xlsx`).catch((e) => toast(e.message, 'error'))}><Download /> Download List</button>
-          <button className="btn-accent py-2 text-xs disabled:bg-gray-300" disabled={!live} onClick={() => setOffline(true)}><PlusLg /> Add offline ticket</button>
+          <button className="btn-accent py-2 text-xs disabled:bg-gray-300" disabled={!live || freePkg} title={freePkg ? 'Not available on the Free package' : undefined} onClick={() => setOffline(true)}><PlusLg /> Add offline ticket</button>
         </div>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <button className="btn-accent py-2 text-sm disabled:bg-gray-300" disabled={busy || !live} onClick={resendSelected}>{busy ? <Spinner className="h-4 w-4" /> : <><Envelope /> Resend Ticket{selected.length ? ` (${selected.length})` : ''}</>}</button>
+        {freePkg ? (
+          <p className="text-xs text-gray-500" data-testid="free-package-note">Free package: resending tickets and offline tickets are not included.</p>
+        ) : (
+          <button className="btn-accent py-2 text-sm disabled:bg-gray-300" disabled={busy || !live} onClick={resendSelected}>{busy ? <Spinner className="h-4 w-4" /> : <><Envelope /> Resend Ticket{selected.length ? ` (${selected.length})` : ''}</>}</button>
+        )}
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <select className="rounded-md border border-gray-200 bg-white px-3 py-1.5" value={type} onChange={(e) => { setType(e.target.value); setPage(1) }} aria-label="Ticket type filter">
             <option value="">Ticket Type</option>
@@ -206,7 +212,7 @@ export default function Attendees() {
         <Pagination page={data.online_meta.page} pages={data.online_meta.pages} onChange={setPage} />
       </div>
 
-      {(data.offline_count > 0 || live) && (
+      {(data.offline_count > 0 || (live && !freePkg)) && (
         <div className="mt-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm font-medium text-gray-700">Offline Tickets <span className="ml-1 rounded-full bg-tint px-2 py-0.5 text-xs text-accent">{data.offline_count}</span></p>

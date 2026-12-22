@@ -277,6 +277,25 @@ ShowIsHere Admin Team"""
     return send(subject, body, organizer_email(ev.organizer))
 
 
+def event_cancelled_to_buyers(ev):
+    """Cancellation alert e-mailed to every buyer. Not on the Free package (free events)."""
+    if ev.free_package:
+        return 0
+    sent = 0
+    for order in ev.orders.filter(status="paid").exclude(buyer_email=""):
+        body = f"""Dear {order.buyer_name or 'Guest'},
+
+We are sorry to inform you that {ev.title} has been cancelled by the organizer.
+Booking ID: {order.booking_id}
+
+{'Your refund will be processed to the original payment method.' if order.total else 'No payment was taken for this registration.'}
+
+Best regards,
+ShowIsHere Team"""
+        sent += send(f"Event cancelled: {ev.title}", body, order.buyer_email)
+    return sent
+
+
 # ---- contact organizer --------------------------------------------------------------
 
 def contact_query(q):

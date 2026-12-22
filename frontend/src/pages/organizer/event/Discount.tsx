@@ -6,7 +6,7 @@ import { api } from '../../../lib/api'
 import { inr, todayISO } from '../../../lib/format'
 import { useToast } from '../../../lib/toast'
 import { eventMode, FrozenNotice, Toggle, useEventId, useOrgEvent } from '../shared'
-import type { Discount } from '../types'
+import { isFreePackage, type Discount } from '../types'
 
 type Resp = { results: Discount[]; past_events: { id: number; title: string }[] }
 
@@ -76,7 +76,9 @@ export default function DiscountPage() {
   if (mode === 'closed') return <div className="max-w-5xl"><h1 className="mb-6 text-2xl font-semibold text-gray-700">Discount</h1><FrozenNotice mode={mode} /></div>
   if (isLoading) return <PageLoader />
   if (error || !data) return <ErrorState message={(error as Error)?.message || 'Could not load discounts'} onRetry={refetch} />
-  const locked = mode === 'pending'
+  // Free package: the Discount tab is frozen.
+  const freePkg = isFreePackage(ev)
+  const locked = mode === 'pending' || freePkg
   const tickets = ev?.ticket_types || []
   const valueOk = (!!percent !== !!amount) && (!percent || (Number(percent) > 0 && Number(percent) <= 100)) && (!amount || Number(amount) > 0)
   const rangeOk = !fromD || !tillD || toIso(tillD, tillT)! > toIso(fromD, fromT)!
@@ -86,6 +88,7 @@ export default function DiscountPage() {
   return (
     <div className="max-w-5xl">
       <FrozenNotice mode={mode} />
+      {freePkg && <p className="mb-4 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="free-package-note">Discounts are not available on the Free package.</p>}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold text-gray-700">Discount</h1>
         <div className="flex flex-wrap gap-3">

@@ -66,7 +66,7 @@ export type TicketTypePublic = {
 
 export type EventDetail = EventCard & {
   description: string; terms: string; hashtags: string[]; languages: string[]; tags: string[]
-  duration_minutes: number; min_age: number; pet_friendly: boolean; id_required: boolean; dress_code: string
+  duration_minutes: number; min_age: number | null; pet_friendly: boolean; id_required: boolean; dress_code: string
   kids_allowed: boolean; address: string; pincode: string; latitude: string | null; longitude: string | null
   map_url: string; organizer: OrganizerPublic; artists: Artist[]; slots: Slot[]; ticket_types: TicketTypePublic[]
   interest_count: number; interest_label: string; is_interested: boolean; seat_map: string
@@ -75,6 +75,10 @@ export type EventDetail = EventCard & {
   seat_map_layout?: Record<string, unknown>
   guide?: { question: string; answer: string; description: string }[]; terms_list?: string[]
   attendee_form?: AttendeeFormField[]
+  /** Tickets one account can book at once (1 for a free event on the Free package). */
+  max_tickets?: number
+  /** Select your seat: seats already booked, per date & time id. */
+  taken_seats?: Record<string, string[]>
 }
 
 export type User = {
@@ -96,7 +100,7 @@ export type Quote = {
 export type TicketItem = {
   id: number; code: string; ticket_type: string; seats_label: string; price: string; attendee_name: string
   attendee_email: string; attendee_phone: string; status: string; is_offline: boolean; checked_in_at: string | null
-  is_early_bird: boolean
+  is_early_bird: boolean; seat?: string
 }
 export type Order = {
   booking_id: string; status: string

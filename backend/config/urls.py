@@ -56,6 +56,7 @@ org_urls = [
     path("slots/<int:slot_id>/seat-map", org.slot_seat_map),
     path("events/<int:event_id>/artists", org.event_artists),
     path("events/<int:event_id>/submit", org.event_submit),
+    path("events/<int:event_id>/package-payment", org.package_payment),
     path("events/<int:event_id>/duplicate", org.event_duplicate),
     path("events/<int:event_id>/cancel", org.event_cancel),
     path("events/<int:event_id>/tickets", org.ticket_types),

@@ -2,9 +2,9 @@
 Feature: Create event wizard – steps 2 and 3, Artist & Content and Date & Venue
   Artists are optional. New artists get a role from a fixed list and a bio of
   up to 200 characters. Hashtags are generated from the event's details and can be edited.
-  The event can be a single date, or recurring daily or weekly with several time slots.
+  The event can be a single date, or recurring daily or on custom dates (the "Custom" repeat) with several time slots.
   Shows: a single event is one show (start date + its time); a daily event is one show per
-  time slot on the start date; a weekly event is every date times its time slots. The duration
+  time slot on the start date; a custom event is every date times its time slots. The duration
   is the end time minus the start time – the dates don't count. The venue takes an optional
   Google link, shows a map and can be reset.
 
@@ -55,6 +55,8 @@ Feature: Create event wizard – steps 2 and 3, Artist & Content and Date & Venu
   Scenario: Single date with duration, Google link, map and reset
     Given I have a new event in the wizard at the "Date & Venue" step
     Then the location map should be empty
+    And the city list should offer "Kolkata, Darjeeling, Siliguri, Thiruvananthapuram, Yamunanagar"
+    And the city list should be in alphabetical order
     When I set a single date 20 days from now from 21:00 to 20:00
     Then the wizard should say "End time must be after start time."
     When I set a single date 20 days from now from 18:00 to 20:30
@@ -88,10 +90,12 @@ Feature: Create event wizard – steps 2 and 3, Artist & Content and Date & Venu
     And I continue to the next wizard step
     Then the wizard should be on the "Seat Map & Ticket" step
 
-  Scenario: Recurring daily and weekly schedules
+  Scenario: Recurring daily and custom schedules
     Given I have a new event in the wizard at the "Date & Venue" step
     When I choose the schedule "Recurring event"
-    And I choose the repeat "Daily"
+    Then I should see "Custom"
+    And I should not see "Weekly"
+    When I choose the repeat "Daily"
     And I set a daily run from 10 to 12 days from now
     And I set time slot 1 from 10:00 to 12:00
     And I add another time slot
@@ -101,7 +105,7 @@ Feature: Create event wizard – steps 2 and 3, Artist & Content and Date & Venu
     And the duration should read "2 Hours 0 Minutes"
     When I set time slot 2 from 15:00 to 14:00
     Then the wizard should say "End time must be after start time."
-    When I choose the repeat "Weekly"
+    When I choose the repeat "Custom"
     Then the wizard should say "Pick up to 7 dates from the first date onwards"
     When I set weekly date 1 to 10 days from now
     And I set time slot 1 from 10:00 to 12:00

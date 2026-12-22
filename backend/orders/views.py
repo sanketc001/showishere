@@ -8,7 +8,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from catalog.models import Event, EventSlot
-from catalog.services import QuoteError, quote, quote_public
+from catalog.services import QuoteError, plan_seats, quote, quote_public, slot_plan, taken_seats
 
 from .models import Notification, Order, Ticket
 from .serializers import OrderSerializer
@@ -63,6 +63,10 @@ def order_create(request):
             if len(re.sub(r"\D", "", a.get("phone") or "")) < 10:
                 return Response({"detail": "A valid contact number is required for every attendee."}, status=400)
 
+        seats_for, seat_error = _pick_seats(event, slot, q, request.data.get("seats"))
+        if seat_error:
+            return Response({"detail": seat_error}, status=400)
+
         first = attendees[0]
         order = Order.objects.create(
             user=request.user, event=event, slot=slot,
@@ -77,6 +81,7 @@ def order_create(request):
                 i += 1
                 Ticket.objects.create(
                     order=order, ticket_type=line["obj"], price=line["price"], is_early_bird=line["early_bird"],
+                    seat=seats_for.get(line["name"], []).pop(0) if seats_for.get(line["name"]) else "",
                     attendee_name=a["name"].strip(), attendee_email=a["email"].strip(), attendee_phone=a.get("phone", ""),
                     form_answers=_form_answers(event, a.get("answers")),
                 )
@@ -85,6 +90,38 @@ def order_create(request):
     if order.status == Order.Status.PAID:
         _after_paid(order)
     return Response(OrderSerializer(order, context={"request": request}).data, status=201)
+
+
+def _pick_seats(event, slot, q, seats):
+    """Select your seat: the buyer picks one free seat per ticket, in the ticket's category.
+    Returns ({category: [seat labels]}, error)."""
+    if event.seat_mode != Event.SeatMode.SELECT:
+        return {}, ""
+    plan = slot_plan(slot) if slot else None
+    if not plan:
+        return {}, ""
+    seats = [str(x) for x in (seats or []) if str(x).strip()]
+    if len(seats) != q["quantity"] or len(set(seats)) != len(seats):
+        return {}, f"Pick {q['quantity']} seat(s) on the seat map – one for each ticket."
+    bookable = plan_seats(plan)
+    taken = set(taken_seats(event, slot).get(slot.id, []))
+    need = {}
+    for line in q["lines"]:
+        need[line["name"]] = need.get(line["name"], 0) + line["qty"]
+    out = {}
+    for label in seats:
+        cat = bookable.get(label)
+        if not cat:
+            return {}, f"Seat {label} can't be booked."
+        if label in taken:
+            return {}, f"Seat {label} was just booked by someone else – please pick another seat."
+        out.setdefault(cat, []).append(label)
+    for name, n in need.items():
+        if len(out.get(name, [])) != n:
+            return {}, f"Pick {n} {name} seat(s) – one for each {name} ticket."
+    if set(out) - set(need):
+        return {}, "Each seat must be in the category of one of your tickets."
+    return out, ""
 
 
 def _form_answers(event, answers):

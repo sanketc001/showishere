@@ -224,10 +224,16 @@ class EventOrgDetailSerializer(EventOrgListSerializer):
             "is_free", "contact_name", "contact_email", "contact_phone", "goal_seats", "slots", "ticket_types",
             "artists", "rejection_reason", "views", "event_format", "seat_mode", "seat_map_layout", "repeat_mode",
             "map_link", "guide_answers", "attendee_form", "pending_changes", "changes_submitted_at", "submitted_at",
-            "pending_preview",
+            "pending_preview", "package", "package_payment", "package_fee",
         ]
 
     pending_preview = serializers.SerializerMethodField()
+    package_fee = serializers.SerializerMethodField()
+
+    def get_package_fee(self, obj):
+        from catalog.services import package_fee
+
+        return package_fee(obj.organizer)
 
     def get_pending_preview(self, obj):
         """pending_changes with images/artists resolved for display."""
@@ -262,7 +268,7 @@ class EventWriteSerializer(serializers.ModelSerializer):
             "schedule_type", "venue_name", "address", "city", "pincode", "latitude", "longitude", "duration_minutes",
             "min_age", "pet_friendly", "id_required", "dress_code", "setting", "kids_allowed", "is_free",
             "contact_name", "contact_email", "contact_phone", "goal_seats", "wizard_step", "event_format", "seat_mode",
-            "seat_map_layout", "repeat_mode", "map_link", "guide_answers", "attendee_form",
+            "seat_map_layout", "repeat_mode", "map_link", "guide_answers", "attendee_form", "package",
         ]
 
     def validate_title(self, value):

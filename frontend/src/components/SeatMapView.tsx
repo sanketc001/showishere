@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight } from 'react-bootstrap-icons'
+import { ArrowsAngleContract, ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'react-bootstrap-icons'
 
 /* Plan JSON as saved by the seat map editor (public/seat-editor). */
 type Pt = { x: number; y: number }
@@ -79,13 +79,29 @@ function AreaShape({ a }: { a: Area }) {
 
 type Hover = { x: number; y: number; text: string }
 
+/** How a seat is written on a ticket: "<row>-<seat number>" (same as the backend's seat_label). */
+export const seatKey = (row: { row_label?: string; row_number?: string }, seat: { seat_number: string }) => `${row.row_label || row.row_number || ''}-${seat.seat_number}`
+
+/** Select your seat: which seats can be picked and what happens on a click. */
+export type SeatPicking = {
+  picked: string[]; taken: string[]
+  /** Whether one more seat of this ticket category (Wheelchair → its `counts_as`) can be picked now. */
+  canPick: (category: string) => boolean
+  onToggle: (key: string, category: string) => void
+}
+
+const ZOOMS = [1, 1.5, 2, 3]
+
 /**
- * Read-only seat map, as attendees see it on the event page. Pointing at a seat shows its row,
- * number and category; seats can't be selected.
+ * Seat map as attendees see it. Pointing at a seat shows its row,
+ * number and category. With `picking` (Select your seat) free seats can be clicked; +/- zooms.
  */
-export default function SeatMapView({ plan, prices, className = '' }: { plan: SeatPlan; prices?: Record<string, string>; className?: string }) {
+export default function SeatMapView({ plan, prices, className = '', picking }: {
+  plan: SeatPlan; prices?: Record<string, string>; className?: string; picking?: SeatPicking
+}) {
   const box = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState<Hover | null>(null)
+  const [zoom, setZoom] = useState(0)
   const cats = useMemo(() => Object.fromEntries((plan.categories || []).map((c) => [c.name, c])), [plan])
   const viewBox = useMemo(() => {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
@@ -123,7 +139,13 @@ export default function SeatMapView({ plan, prices, className = '' }: { plan: Se
   return (
     <div className={className} data-testid="seat-map">
       <div ref={box} className="relative overflow-hidden rounded-lg border border-gray-200 bg-white" onMouseLeave={() => setHover(null)}>
-        <svg viewBox={viewBox} className="block h-auto max-h-[60vh] w-full" role="img" aria-label={`Seat map${plan.venue_name ? ` of ${plan.venue_name}` : ''}`}>
+        <div className="absolute right-2 top-2 z-10 flex gap-1" data-testid="seat-map-zoom">
+          <button type="button" aria-label="Zoom in" disabled={zoom >= ZOOMS.length - 1} onClick={() => setZoom((z) => Math.min(ZOOMS.length - 1, z + 1))} className="grid h-7 w-7 place-items-center rounded-md border border-gray-300 bg-white/90 text-gray-700 shadow-sm hover:text-accent disabled:opacity-40"><ZoomIn size={13} /></button>
+          <button type="button" aria-label="Zoom out" disabled={zoom === 0} onClick={() => setZoom((z) => Math.max(0, z - 1))} className="grid h-7 w-7 place-items-center rounded-md border border-gray-300 bg-white/90 text-gray-700 shadow-sm hover:text-accent disabled:opacity-40"><ZoomOut size={13} /></button>
+          {zoom > 0 && <button type="button" aria-label="Reset zoom" onClick={() => setZoom(0)} className="grid h-7 w-7 place-items-center rounded-md border border-gray-300 bg-white/90 text-gray-700 shadow-sm hover:text-accent"><ArrowsAngleContract size={12} /></button>}
+        </div>
+        <div className={zoom ? 'max-h-[60vh] overflow-auto' : ''} data-zoom={ZOOMS[zoom]}>
+        <svg viewBox={viewBox} className={zoom ? 'block h-auto' : 'block h-auto max-h-[60vh] w-full'} style={zoom ? { width: `${ZOOMS[zoom] * 100}%` } : undefined} role="img" aria-label={`Seat map${plan.venue_name ? ` of ${plan.venue_name}` : ''}`}>
           {plan.zones?.map((z) => (
             <g key={z.id} transform={`translate(${z.position?.x || 0}, ${z.position?.y || 0})`}>
               {z.areas?.map((a) => <AreaShape key={a.id} a={a} />)}
@@ -146,12 +168,22 @@ export default function SeatMapView({ plan, prices, className = '' }: { plan: Se
                       const reserved = s.category === 'Reserved'
                       const wheel = s.category === 'Wheelchair'
                       const color = wheel ? WHEELCHAIR : reserved ? '#b5b5b5' : cats[s.category || '']?.color || '#111827'
-                      const label = `Row ${rowName} · Seat ${s.seat_number}${s.category ? ` · ${s.category}` : ''}${wheel && wheelAs ? ` (${wheelAs})` : ''}${reserved ? '' : price(s.category)}`
+                      const key = seatKey(r, s)
+                      const sellAs = wheel ? wheelAs : s.category || ''
+                      const taken = !!picking?.taken.includes(key)
+                      const picked = !!picking?.picked.includes(key)
+                      const pickable = !!picking && !reserved && !!sellAs && !taken && (picked || picking.canPick(sellAs))
+                      const state = picking ? (taken ? ' · Booked' : picked ? ' · Selected' : '') : ''
+                      const label = `Row ${rowName} · Seat ${s.seat_number}${s.category ? ` · ${s.category}` : ''}${wheel && wheelAs ? ` (${wheelAs})` : ''}${reserved ? '' : price(s.category)}${state}`
                       return (
-                        <g key={s.id} transform={`translate(${s.position.x}, ${s.position.y})`} data-seat={label}
-                          onMouseEnter={(e) => show(e, label)} onMouseMove={(e) => show(e, label)} style={{ cursor: 'default' }}>
+                        <g key={s.id} transform={`translate(${s.position.x}, ${s.position.y})`} data-seat={label} data-seat-key={key}
+                          data-state={picking ? (taken ? 'taken' : picked ? 'picked' : pickable ? 'free' : 'off') : undefined}
+                          onMouseEnter={(e) => show(e, label)} onMouseMove={(e) => show(e, label)}
+                          onClick={() => pickable && picking?.onToggle(key, sellAs)}
+                          style={{ cursor: pickable ? 'pointer' : 'default', opacity: picking && !pickable && !picked && !reserved ? 0.35 : 1 }}>
                           <title>{label}</title>
-                          <rect x={-size / 2} y={-size / 2} width={size} height={size} rx={br} ry={br} fill={reserved ? RESERVED : '#fff'} stroke={color} strokeWidth={1} />
+                          <rect x={-size / 2} y={-size / 2} width={size} height={size} rx={br} ry={br}
+                            fill={picked ? color : taken ? '#d1d5db' : reserved ? RESERVED : '#fff'} stroke={color} strokeWidth={picked ? 2 : 1} />
                           {wheel ? (
                             <g transform={`translate(${-size / 2}, ${-size / 2}) scale(${size / 24})`} pointerEvents="none">
                               <circle cx={9.2} cy={4.4} r={2} fill={WHEELCHAIR} />
@@ -159,7 +191,7 @@ export default function SeatMapView({ plan, prices, className = '' }: { plan: Se
                               <path d="M 7.15 11.16 A 4.9 4.9 0 1 0 14.04 17.47" fill="none" stroke={WHEELCHAIR} strokeWidth={2.1} />
                             </g>
                           ) : (
-                            <text y={0} dy=".34em" textAnchor="middle" fontSize={Math.max(8, Math.min(13, Math.round(size * 0.48)))} fill={reserved ? '#737373' : '#374151'} pointerEvents="none">{s.seat_number}</text>
+                            <text y={0} dy=".34em" textAnchor="middle" fontSize={Math.max(8, Math.min(13, Math.round(size * 0.48)))} fill={picked ? '#fff' : reserved ? '#737373' : '#374151'} pointerEvents="none">{s.seat_number}</text>
                           )}
                         </g>
                       )
@@ -170,6 +202,7 @@ export default function SeatMapView({ plan, prices, className = '' }: { plan: Se
             </g>
           ))}
         </svg>
+        </div>
         {hover && (
           <div role="tooltip" className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-gray-900 px-2.5 py-1 text-xs text-white shadow-lg"
             style={{ left: hover.x, top: hover.y - 10 }}>{hover.text}</div>

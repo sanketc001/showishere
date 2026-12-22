@@ -13,7 +13,8 @@ import { asset, dateShort, inr, time12 } from '../../../lib/format'
 import { useToast } from '../../../lib/toast'
 import type { Artist, AttendeeFormField, FormFieldType, GuideQuestion } from '../../../lib/types'
 import { useOrgProfile } from '../shared'
-import type { OrgEvent, OrgSlot, OrgTicketType } from '../types'
+import { FREE_PACKAGE_LIMIT, isFreePackage, type OrgEvent, type OrgSlot, type OrgTicketType } from '../types'
+import { PackageChooser, type PackageKind } from './Packages'
 import SeatEditor, { type SeatTicketCategory } from './SeatEditor'
 
 export type FooterArgs = { valid: boolean; save: () => Promise<OrgEvent>; dirty?: boolean }
@@ -555,7 +556,7 @@ export function StepVenue({ ev, onSaved, footer, editing = true, live = false }:
             <h4 className="mb-2 text-sm font-semibold">Repeats</h4>
             <div className="grid grid-cols-2 rounded-lg bg-gray-100 p-1 text-sm">
               {(['daily', 'weekly'] as const).map((r) => (
-                <button key={r} type="button" onClick={() => setRepeat(r)} className={clsx('rounded-md py-1.5 capitalize', repeat === r ? 'bg-accent font-medium text-white' : 'text-gray-600')}>{r}</button>
+                <button key={r} type="button" onClick={() => setRepeat(r)} className={clsx('rounded-md py-1.5', repeat === r ? 'bg-accent font-medium text-white' : 'text-gray-600')}>{r === 'daily' ? 'Daily' : 'Custom'}</button>
               ))}
             </div>
             <p className="mt-2 text-[11px] text-gray-500">
@@ -635,7 +636,7 @@ export function StepVenue({ ev, onSaved, footer, editing = true, live = false }:
             <label className="block"><span className="label">City <Req /></span>
               <select className="input" value={city} onChange={(e) => setCity(e.target.value ? Number(e.target.value) : '')}>
                 <option value="">Select city</option>
-                {meta?.cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                {[...(meta?.cities || [])].sort((a, b) => a.name.localeCompare(b.name)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </label>
             <label className="block"><span className="label">PIN Code</span><input className="input" inputMode="numeric" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} /></label>
@@ -674,9 +675,11 @@ type TTForm = {
 }
 const EMPTY_TT: TTForm = { name: '', price: '', quantity: '', sale_start: '', sale_end: '', eb_price: '', eb_quantity: '', eb_start: '', eb_end: '' }
 
-export function TicketTypeModal({ open, onClose, eventId, slot, slots, initial, isFree, live = false, onSaved }: {
+export function TicketTypeModal({ open, onClose, eventId, slot, slots, initial, isFree, live = false, maxQty, onSaved }: {
   open: boolean; onClose: () => void; eventId: number; slot: OrgSlot | null; slots: OrgSlot[]; initial: OrgTicketType | null
   isFree: boolean; live?: boolean; onSaved: () => void
+  /** Free package: at most this many registrations per ticket. */
+  maxQty?: number
 }) {
   const [f, setF] = useState<TTForm>(EMPTY_TT)
   const [busy, setBusy] = useState(false)
@@ -716,7 +719,8 @@ export function TicketTypeModal({ open, onClose, eventId, slot, slots, initial, 
   const ebOk = !showEb || isFree || (f.eb_price !== '' && !!f.eb_start && !!f.eb_end && f.eb_end > f.eb_start && Number(f.eb_price) <= Number(f.price || 0) && ebQty > 0 && ebQty <= qty && ebInSale)
   const minQty = initial?.sold ?? 0
   const needsTarget = !initial && !copyAll && slots.length > 1 && !target
-  const valid = !!f.name.trim() && qty > 0 && qty >= minQty && (isFree || f.price !== '') && ebOk && saleOk && saleBeforeShow && datesOk && !needsTarget
+  const overMax = !!maxQty && qty > maxQty
+  const valid = !!f.name.trim() && qty > 0 && qty >= minQty && !overMax && (isFree || f.price !== '') && ebOk && saleOk && saleBeforeShow && datesOk && !needsTarget
   const missing = [!f.name.trim() && 'ticket name', !isFree && f.price === '' && 'price', !(qty > 0) && 'quantity', !datesOk && 'sale start and end'].filter(Boolean)
   const submit = async () => {
     setBusy(true)
@@ -754,6 +758,8 @@ export function TicketTypeModal({ open, onClose, eventId, slot, slots, initial, 
           <label className="block"><span className="label">Price (₹) <Req /></span><input className="input disabled:bg-gray-100" inputMode="decimal" disabled={isFree || frozen} value={isFree ? '0' : f.price} onChange={(e) => set('price', e.target.value.replace(/[^\d.]/g, ''))} /></label>
           <label className="block"><span className="label">Quantity <Req /></span><input className="input" inputMode="numeric" value={f.quantity} onChange={(e) => set('quantity', e.target.value.replace(/\D/g, ''))} />
             {minQty > 0 && qty < minQty && <span className="mt-1 block text-xs text-red-500">Can't be lower than tickets sold ({minQty}).</span>}
+            {overMax && <span className="mt-1 block text-xs text-red-500">The Free package allows up to {maxQty} registrations.</span>}
+            {!!maxQty && !overMax && <span className="mt-1 block text-[11px] text-gray-500">Free package: up to {maxQty}.</span>}
           </label>
           <label className="block"><span className="label">Sale start {needDates && <Req />}</span><input type="datetime-local" className="input disabled:bg-gray-100" disabled={frozen} max={showAt || undefined} value={f.sale_start} onChange={(e) => set('sale_start', e.target.value)} /></label>
           <label className="block"><span className="label">Sale end {needDates && <Req />}</span><input type="datetime-local" className="input" max={showAt || undefined} value={f.sale_end} onChange={(e) => set('sale_end', e.target.value)} /></label>
@@ -777,7 +783,7 @@ export function TicketTypeModal({ open, onClose, eventId, slot, slots, initial, 
             {!ebOk && ebInSale && <p className="col-span-full text-xs text-red-500">Early-bird needs a price not above the regular price, a quantity within the total, and a start/end date & time.</p>}
           </div>
         )}
-        {!f.id && slots.length > 1 && (
+        {!f.id && slots.length > 1 && !maxQty && (
           <label className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-600">
             <span>Same ticket for this event <span className="block text-[11px] text-gray-400">Copies this ticket type to every date & time</span></span>
             <input type="checkbox" className="h-4 w-4" checked={copyAll} onChange={(e) => setCopyAll(e.target.checked)} />
@@ -818,6 +824,7 @@ export function StepTickets({ ev, onSaved, footer, editing = true }: StepProps) 
   const [editor, setEditor] = useState(false)
   const [mapIdx, setMapIdx] = useState(0)
   const [isFree, setIsFree] = useState(ev?.is_free || false)
+  const [chooser, setChooser] = useState(false)
   const [modal, setModal] = useState<{ open: boolean; tt: OrgTicketType | null; slot: OrgSlot | null }>({ open: false, tt: null, slot: null })
   const toast = useToast()
   const jsonRef = useRef<HTMLInputElement>(null)
@@ -831,6 +838,19 @@ export function StepTickets({ ev, onSaved, footer, editing = true }: StepProps) 
     const r = await saveEvent(ev, { is_free: isFree, seat_mode: seatMode })
     onSaved(r)
     return r
+  }
+  /* A free event needs a package: ticking "free event" opens the (mandatory) package dialog. */
+  const freePkg = isFree && isFreePackage(ev)
+  const setFree = async (free: boolean, pkg: PackageKind | '' = '') => {
+    if (!ev) return
+    try {
+      const mode = pkg === 'free' ? 'general' : seatMode
+      const r = await saveEvent(ev, { is_free: free, package: free ? pkg : '', seat_mode: mode })
+      onSaved(r)
+      setIsFree(free)
+      setSeatMode(mode)
+      if (free) toast(pkg === 'free' ? 'Free package selected' : 'Premium package selected')
+    } catch (e) { toast((e as Error).message, 'error') }
   }
 
   /* One seat map per date & time (a single event has one). Its categories are that date's ticket types. */
@@ -874,6 +894,13 @@ export function StepTickets({ ev, onSaved, footer, editing = true }: StepProps) 
   const everySlotHasTickets = !!ev && (ev.ticket_types.some((t) => !t.slot) || ev.slots.every((s) => ev.ticket_types.some((t) => t.slot === s.id)))
   const missingMaps = maps.filter((m) => !m.plan).length
   const seatOk = seatMode === 'general' || (maps.length > 0 && missingMaps === 0)
+  // Free package: 1 ticket type per date & time, up to FREE_PACKAGE_LIMIT registrations each.
+  const slotFull = (slot: OrgSlot | null) => freePkg && !!ev && (ev.ticket_types.some((t) => !t.slot) || (slot ? ev.ticket_types.some((t) => t.slot === slot.id) : ev.ticket_types.length > 0))
+  const freeProblems = !freePkg || !ev ? [] : [
+    ...(groups.some((g) => g.types.length > 1) || (ev.ticket_types.some((t) => !t.slot) && ev.ticket_types.some((t) => t.slot)) ? ['only 1 ticket type per date & time'] : []),
+    ...(ev.ticket_types.some((t) => t.quantity > FREE_PACKAGE_LIMIT) ? [`at most ${FREE_PACKAGE_LIMIT} registrations per ticket`] : []),
+  ]
+  const packageOk = !isFree || (!!ev?.package && freeProblems.length === 0)
   const table = (types: OrgTicketType[], slot: OrgSlot | null) => (
     <>
       <div className="overflow-x-auto rounded-lg border border-gray-200">
@@ -903,7 +930,7 @@ export function StepTickets({ ev, onSaved, footer, editing = true }: StepProps) 
           </tbody>
         </table>
       </div>
-      {editing && ev && ev.slots.length > 0 && <button type="button" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-accent" onClick={() => setModal({ open: true, tt: null, slot })}><Plus size={18} /> Add ticket type</button>}
+      {editing && ev && ev.slots.length > 0 && !slotFull(slot) && <button type="button" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-accent" onClick={() => setModal({ open: true, tt: null, slot })}><Plus size={18} /> Add ticket type</button>}
     </>
   )
   return (
@@ -912,8 +939,18 @@ export function StepTickets({ ev, onSaved, footer, editing = true }: StepProps) 
         <div>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h4 className="text-sm font-semibold">Ticket Type <Req /></h4>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isFree} onChange={(e) => setIsFree(e.target.checked)} /> This is a free event (registration only)</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isFree} onChange={(e) => (e.target.checked ? setChooser(true) : setFree(false))} /> This is a free event (registration only)</label>
           </div>
+          {isFree && ev?.package && (
+            <p className="mb-3 flex flex-wrap items-center gap-2 rounded-md bg-tint px-3 py-2 text-xs text-accent" data-testid="package-badge">
+              <b>{ev.package === 'free' ? 'Free Package' : 'Premium Package'}</b>
+              <span className="text-gray-600">{ev.package === 'free'
+                ? `1 ticket type per date & time, up to ${FREE_PACKAGE_LIMIT} registrations, general entry only.`
+                : `No restrictions – ₹${Number(ev.package_fee?.taxable || 500)} + 18% GST, paid when you submit for approval.`}</span>
+              {editing && <button type="button" className="ml-auto font-medium underline" onClick={() => setChooser(true)}>Change package</button>}
+            </p>
+          )}
+          {freeProblems.length > 0 && <p className="mb-3 text-xs text-red-500">Free package: {freeProblems.join(' and ')} – edit or delete tickets, or change the package.</p>}
           {!ev?.slots.length && <p className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">Add the date & time first – tickets are created for each date & time.</p>}
           <div className="space-y-3">
             {groups.map((g) => (
@@ -926,7 +963,7 @@ export function StepTickets({ ev, onSaved, footer, editing = true }: StepProps) 
         <div data-testid="seat-map-section">
           <h4 className="mb-1 text-sm font-semibold">Seat Map configuration <Req /></h4>
           <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-            {([['general', 'General Entry'], ['select', 'Select Your Seat']] as const).map(([v, l]) => (
+            {([['general', 'General Entry'], ['select', 'Select Your Seat']] as const).filter(([v]) => !(freePkg && v === 'select')).map(([v, l]) => (
               <label key={v} className="flex items-center gap-2"><input type="radio" checked={seatMode === v} onChange={() => setSeatMode(v)} /> {l}</label>
             ))}
             <button type="button" className="btn-accent ml-auto text-xs" disabled={!editing || !cur || !curTickets.length} onClick={() => setEditor(true)}>
@@ -969,12 +1006,15 @@ export function StepTickets({ ev, onSaved, footer, editing = true }: StepProps) 
       </fieldset>
       {ev && (
         <TicketTypeModal open={modal.open} initial={modal.tt} slot={modal.slot} slots={ev.slots} eventId={ev.id} isFree={isFree}
+          maxQty={freePkg ? FREE_PACKAGE_LIMIT : undefined}
           onClose={() => setModal({ open: false, tt: null, slot: null })} onSaved={reload} />
       )}
+      <PackageChooser key={String(chooser)} open={chooser} initial={(ev?.is_free && ev.package) || ''} premiumFee={ev?.package_fee?.taxable || '500'}
+        onProceed={(p) => { setChooser(false); setFree(true, p) }} />
       <SeatEditor open={editor} plan={curPlan} venue={ev?.venue_name || ''} dateLabel={cur ? slotLabel(cur) : ''} categories={categories}
         otherMaps={otherMaps} onClose={() => setEditor(false)}
         onSave={(p) => { setEditor(false); if (cur) keepMap(cur, p, 'Seat map saved') }} />
-      {footer({ valid: !!ev && ev.ticket_types.length > 0 && everySlotHasTickets && seatOk, save })}
+      {footer({ valid: !!ev && ev.ticket_types.length > 0 && everySlotHasTickets && seatOk && packageOk, save })}
     </div>
   )
 }
@@ -1044,7 +1084,8 @@ export function StepFeatures({ ev, onSaved, footer, editing = true, live = false
   const typeId = useEventTypeId(ev)
   const questions = scopedQuestions(meta?.guide_questions, ev, typeId)
   const templates = scopedQuestions(meta?.form_questions, ev, typeId)
-  const [minAge, setMinAge] = useState(ev?.min_age ?? 0)
+  // Mandatory: a new event starts with no choice ("All ages" has to be picked on purpose).
+  const [minAge, setMinAge] = useState<number | ''>(ev?.min_age ?? '')
   const [answers, setAnswers] = useState<Record<string, number>>(ev?.guide_answers || {})
   const [dress, setDress] = useState(ev?.dress_code || '')
   const [goal, setGoal] = useState(ev?.goal_seats ? String(ev.goal_seats) : '')
@@ -1057,8 +1098,8 @@ export function StepFeatures({ ev, onSaved, footer, editing = true, live = false
   const save = async () => {
     const guide = Object.fromEntries(questions.filter((q) => answers[String(q.id)]).map((q) => [String(q.id), answers[String(q.id)]]))
     const r = await saveEvent(ev, live
-      ? { min_age: minAge, guide_answers: guide }
-      : { min_age: minAge, guide_answers: guide, dress_code: dress, goal_seats: Number(goal || 0), attendee_form: form })
+      ? { min_age: minAge === '' ? null : minAge, guide_answers: guide }
+      : { min_age: minAge === '' ? null : minAge, guide_answers: guide, dress_code: dress, goal_seats: Number(goal || 0), attendee_form: form })
     onSaved(r)
     return r
   }
@@ -1067,9 +1108,10 @@ export function StepFeatures({ ev, onSaved, footer, editing = true, live = false
   return (
     <div>
       <fieldset disabled={!editing} className="space-y-8">
-        <label className="block sm:w-1/2"><span className="label">Minimum Age Limit</span>
+        <label className="block sm:w-1/2"><span className="label">Minimum Age Limit <Req /></span>
           <div className="flex items-center gap-3">
-            <select className="input" value={minAge} onChange={(e) => setMinAge(Number(e.target.value))}>
+            <select className="input" value={minAge} onChange={(e) => setMinAge(e.target.value === '' ? '' : Number(e.target.value))}>
+              <option value="">Select age limit</option>
               {AGE_OPTIONS.map((a) => <option key={a} value={a}>{a === 0 ? 'All ages' : `${a} yrs`}</option>)}
             </select>
             <span className="whitespace-nowrap text-xs text-gray-500">& above</span>
@@ -1119,7 +1161,8 @@ export function StepFeatures({ ev, onSaved, footer, editing = true, live = false
           </div>
         </fieldset>
       </fieldset>
-      {footer({ valid: !!ev && formOk, save })}
+      {minAge === '' && editing && <p className="mt-4 text-center text-xs text-red-500">Choose the minimum age limit ("All ages" if anyone can attend).</p>}
+      {footer({ valid: !!ev && formOk && minAge !== '', save })}
     </div>
   )
 }
@@ -1211,7 +1254,7 @@ export function EventPreview({ ev }: { ev: OrgEvent }) {
         ))}
       </>)}
       {section('Event Features', <>
-        {row('Minimum age', ev.min_age ? `${ev.min_age} yrs & above` : 'All ages')}
+        {row('Minimum age', ev.min_age == null ? '—' : ev.min_age ? `${ev.min_age} yrs & above` : 'All ages')}
         {guide.map((g) => <div key={g.q}>{row(g.q, g.o?.label)}</div>)}
         {row('Dress code', ev.dress_code)}
         {row('Event goal', ev.goal_seats || '')}

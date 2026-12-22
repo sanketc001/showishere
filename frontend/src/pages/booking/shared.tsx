@@ -1,8 +1,11 @@
 import clsx from 'clsx'
 import { Check, ChevronLeft, ShieldCheck } from 'react-bootstrap-icons'
 import { useNavigate } from 'react-router-dom'
+import { isSeatPlan, type SeatPlan } from '../../components/SeatMapView'
+import type { EventDetail } from '../../lib/types'
 
-export type Selection = { slot?: number; items: Record<number, number> }
+/** `seats`: Select your seat – the seats picked on the seat map, e.g. ["A-4", "A-5"]. */
+export type Selection = { slot?: number; items: Record<number, number>; seats?: string[] }
 
 const key = (slug: string) => `sih_sel_${slug}`
 export const loadSelection = (slug: string): Selection | null => {
@@ -11,6 +14,14 @@ export const loadSelection = (slug: string): Selection | null => {
 export const saveSelection = (slug: string, s: Selection) => sessionStorage.setItem(key(slug), JSON.stringify(s))
 export const clearSelection = (slug: string) => sessionStorage.removeItem(key(slug))
 export const itemsArray = (s: Selection) => Object.entries(s.items).filter(([, q]) => q > 0).map(([id, qty]) => ({ ticket_type: Number(id), qty }))
+
+/** The seat map buyers pick seats on for a date & time ("Select your seat" events only). */
+export function slotSeatPlan(ev: EventDetail, slotId?: number): SeatPlan | null {
+  if (ev.seat_mode !== 'select') return null
+  const slot = ev.slots.find((s) => s.id === slotId)
+  if (slot && isSeatPlan(slot.seat_map_layout)) return slot.seat_map_layout
+  return ev.slots.length === 1 && isSeatPlan(ev.seat_map_layout) ? ev.seat_map_layout : null
+}
 
 export function Dots({ className = '' }: { className?: string }) {
   return (

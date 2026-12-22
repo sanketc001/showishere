@@ -83,6 +83,7 @@ class Ticket(models.Model):
     code = models.CharField(max_length=20, unique=True, db_index=True)
     price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     is_early_bird = models.BooleanField(default=False)
+    seat = models.CharField(max_length=40, blank=True, help_text="Seat picked on the seat map (Select your seat), e.g. A-5")
     attendee_name = models.CharField(max_length=120, blank=True)
     attendee_email = models.EmailField(blank=True)
     attendee_phone = models.CharField(max_length=20, blank=True)

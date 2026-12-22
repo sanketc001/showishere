@@ -273,7 +273,7 @@ class DiscountInline(admin.TabularInline):
 class EventAdmin(admin.ModelAdmin):
     list_display = ("banner_preview", "title", "organizer", "city", "subcategory", "first_date", "status", "is_promoted", "is_featured", "sold_display", "views", "public_page")
     list_display_links = ("banner_preview", "title")
-    list_filter = ("status", "is_promoted", "is_featured", "city", "category", "subcategory__section", "setting", "is_free")
+    list_filter = ("status", "is_promoted", "is_featured", "city", "category", "subcategory__section", "setting", "is_free", "package")
     list_editable = ("is_promoted", "is_featured")
     search_fields = ("title", "venue_name", "organizer__name", "slug")
     autocomplete_fields = () if settings.BROWSER_RUNTIME else ("organizer", "artists")
@@ -290,7 +290,7 @@ class EventAdmin(admin.ModelAdmin):
         ("Content", {"fields": ("description", "terms", "category", "subcategory", "event_type", "event_format", "hashtags", "languages", "artists")}),
         ("Media", {"fields": ("banner", "banner_url", "thumbnail", "thumbnail_url", "seat_mode", "seat_map", "seat_map_layout")}),
         ("Date & venue", {"fields": ("schedule_type", "repeat_mode", "venue_name", "address", "city", "pincode", "map_link", "latitude", "longitude", "setting")}),
-        ("Features", {"fields": ("duration_minutes", "min_age", "guide_answers", "guide_display", "dress_code", "is_free", "goal_seats", "attendee_form")}),
+        ("Features", {"fields": ("duration_minutes", "min_age", "guide_answers", "guide_display", "dress_code", "is_free", "package", "package_payment", "goal_seats", "attendee_form")}),
         ("Contact", {"fields": ("contact_name", "contact_email", "contact_phone")}),
         ("Stats", {"fields": ("views", "created_at", "updated_at", "submitted_at", "published_at")}),
     )
@@ -486,6 +486,7 @@ class CancellationRequestAdmin(admin.ModelAdmin):
             )
             for order in ev.orders.filter(status="paid").exclude(user=None):
                 Notification.objects.create(user=order.user, title="Event cancelled", body=f"{ev.title} has been cancelled by the organizer. Your refund will be processed.")
+            notify.event_cancelled_to_buyers(ev)
             notify.cancellation_decided(r)
             n += 1
         self.message_user(request, f"{n} request(s) approved.", messages.SUCCESS)

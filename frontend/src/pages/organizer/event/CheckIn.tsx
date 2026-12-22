@@ -11,7 +11,7 @@ import { api } from '../../../lib/api'
 import { asset, clockTime, dateLong, time12 } from '../../../lib/format'
 import { useToast } from '../../../lib/toast'
 import { eventMode, FrozenNotice, Tabs, TicketPill, useEventId, useOrgEvent } from '../shared'
-import type { Gate, OrgEvent, Staff } from '../types'
+import { isFreePackage, type Gate, type OrgEvent, type Staff } from '../types'
 
 type Tab = 'gates' | 'staff' | 'overview'
 type Overview = {
@@ -57,6 +57,7 @@ function GatesTab({ ev, onNext }: { ev: OrgEvent; onNext: () => void }) {
     },
     onError: (e: Error) => toast(e.message, 'error'),
   })
+  const freePkg = isFreePackage(ev)
   const remove = async (g: Gate) => {
     if (!confirm(`Delete ${g.name}?`)) return
     try { await api(`/org/gates/${g.id}`, { method: 'DELETE' }); qc.invalidateQueries({ queryKey: key }); toast('Gate deleted') } catch (e) { toast((e as Error).message, 'error') }
@@ -67,12 +68,13 @@ function GatesTab({ ev, onNext }: { ev: OrgEvent; onNext: () => void }) {
       <p className="mt-1 text-xs text-gray-500">Add gates and assign ticket types to each gate for smooth check-in.</p>
       <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_1.3fr]">
         <div className="rounded-md border border-gray-200 bg-white p-4">
-          <label className="block"><span className="mb-1.5 block text-xs font-semibold">Gate Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></label>
+          {freePkg && <p className="mb-3 rounded-md bg-tint px-3 py-2 text-[11px] text-accent" data-testid="free-package-note">Free package: 1 gate ("Gate 1") – its name is fixed.</p>}
+          <label className="block"><span className="mb-1.5 block text-xs font-semibold">Gate Name</span><input className="input disabled:bg-gray-100" disabled={freePkg} value={freePkg ? 'Gate 1' : name} onChange={(e) => setName(e.target.value)} /></label>
           <p className="mb-2 mt-4 text-xs font-semibold">Assign Ticket(s)</p>
           <div className="rounded-md bg-tint p-3"><TypeChecks ev={ev} value={types} onChange={setTypes} /></div>
           <div className="mt-4 flex justify-end gap-2">
             {editing && <button className="btn-ghost" onClick={() => { setEditing(null); setTypes([]) }}>Cancel</button>}
-            <button className="btn-accent" disabled={!name.trim() || !types.length || save.isPending} onClick={() => save.mutate()}>{save.isPending ? <Spinner className="h-4 w-4" /> : editing ? 'Save Gate' : <><PlusLg /> Add Gate</>}</button>
+            <button className="btn-accent" disabled={!name.trim() || !types.length || save.isPending || (freePkg && !editing && gates.length > 0)} onClick={() => save.mutate()}>{save.isPending ? <Spinner className="h-4 w-4" /> : editing ? 'Save Gate' : <><PlusLg /> Add Gate</>}</button>
           </div>
         </div>
         <div className="rounded-md border border-gray-200 bg-white p-4">
@@ -139,6 +141,7 @@ function StaffTab({ ev, onNext }: { ev: OrgEvent; onNext: () => void }) {
         <div>
           <div className="rounded-md border border-gray-200 bg-white p-4">
             <h3 className="font-semibold">{editing ? 'Edit Check-in Staff' : 'Add Check-in Staff'}</h3>
+            {isFreePackage(ev) && <p className="mt-2 rounded-md bg-tint px-3 py-2 text-[11px] text-accent" data-testid="free-package-note">Free package: 1 check-in staff account.</p>}
             <label className="mt-4 block"><span className="mb-1.5 block text-xs font-semibold">Staff Name</span>
               <div className="flex items-center gap-2 rounded-md border border-line px-3 focus-within:border-accent"><Person className="text-gray-500" /><input className="w-full py-2 text-xs outline-none" placeholder="Enter staff name" value={f.name} onChange={(e) => set('name', e.target.value)} /></div>
             </label>
@@ -164,7 +167,7 @@ function StaffTab({ ev, onNext }: { ev: OrgEvent; onNext: () => void }) {
             </div>
             <div className="mt-4 flex justify-end gap-2">
               {editing && <button className="btn-ghost" onClick={() => { setEditing(null); setF(empty) }}>Cancel</button>}
-              <button className="btn-accent" disabled={!f.name.trim() || f.phone.length !== 10 || save.isPending} onClick={() => save.mutate()}>{save.isPending ? <Spinner className="h-4 w-4" /> : editing ? 'Save Staff' : <><PlusLg /> Add Staff</>}</button>
+              <button className="btn-accent" disabled={!f.name.trim() || f.phone.length !== 10 || save.isPending || (isFreePackage(ev) && !editing && staff.length > 0)} onClick={() => save.mutate()}>{save.isPending ? <Spinner className="h-4 w-4" /> : editing ? 'Save Staff' : <><PlusLg /> Add Staff</>}</button>
             </div>
           </div>
           <div className="mt-4 flex gap-3 rounded-md border border-blue-100 bg-tint p-3 text-xs text-accent">

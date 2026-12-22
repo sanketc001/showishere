@@ -62,6 +62,8 @@ Feature: Attendee details, coupons and payment
     And I open "/book/raktakarabi-a-tagore-play"
     When I add one "Balcony" ticket
     And I click "Your Details & Pay"
+    And I pick 1 free "Balcony" seat
+    And I click "Your Details & Pay"
     And I save the attendee details
     And I click "Confirm & Pay"
     Then I should see "Choose a payment method"

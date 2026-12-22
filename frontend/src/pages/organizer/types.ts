@@ -47,8 +47,11 @@ export type OrgEvent = OrgEventListItem & {
   banner: string; thumbnail_image: string; seat_map: string; terms: string; category_id: number | null
   subcategory_id: number | null; city_id: number | null; event_type: string; hashtags: string[]; languages: string
   schedule_type: 'single' | 'recurring'; address: string; pincode: string; latitude: string | null; longitude: string | null
-  duration_minutes: number; min_age: number; pet_friendly: boolean; id_required: boolean; dress_code: string
+  duration_minutes: number; min_age: number | null; pet_friendly: boolean; id_required: boolean; dress_code: string
   setting: 'indoor' | 'outdoor' | 'online'; kids_allowed: boolean; is_free: boolean; contact_name: string
+  /** Free events: the package picked (free = limited features, premium = ₹500 + GST, no limits). */
+  package: '' | 'free' | 'premium'; package_payment: Partial<PackageFee & { method: string; paid_at: string; reference: string }>
+  package_fee: PackageFee
   contact_email: string; contact_phone: string; goal_seats: number
   slots: OrgSlot[]
   ticket_types: OrgTicketType[]; artists: Artist[]; rejection_reason: string; views: number
@@ -58,6 +61,14 @@ export type OrgEvent = OrgEventListItem & {
   submitted_at: string | null
   pending_preview: Partial<{ title: string; description: string; min_age: number; guide_answers: Record<string, number>; contact_name: string; contact_email: string; contact_phone: string; banner: string; thumbnail: string; artists: Artist[] }>
 }
+
+export type PackageFee = {
+  taxable: string; gst_type: 'CGST + SGST' | 'IGST'; cgst: string; sgst: string; igst: string; total: string; state: string
+}
+
+/** A free event on the Free package: limited features. */
+export const isFreePackage = (ev: Pick<OrgEvent, 'is_free' | 'package'> | null | undefined) => !!ev?.is_free && ev.package === 'free'
+export const FREE_PACKAGE_LIMIT = 100
 
 export type OrgSlot = {
   id: number; date: string; start_time: string; end_date: string | null; end_time: string | null; duration_minutes: number | null

@@ -23,14 +23,28 @@ LAST = ["Sharma", "Das", "Ghosh", "Banerjee", "Rao", "Iyer", "Mannan", "Ahmad", 
         "Paul", "Roy", "Mukherjee", "Nair", "Gupta", "Bose"]
 
 
-def seat_plan(name, venue, rows, per_row, size=20, gap=26):
-    """A plan in the seat map editor's format: a stage and `rows` straight rows split into categories."""
+def seat_plan(name, venue, rows, per_row, size=20, gap=26, bands=None, wheelchair_as=""):
+    """A plan in the seat map editor's format: a stage and `rows` straight rows split into categories.
+    `bands`: [(category, colour, rows)] from the stage back; default VIP / Gold / Regular."""
     letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     cats = [("VIP", "#e03400"), ("Gold", "#1075da"), ("Regular", "#00819e")]
+    if bands:
+        cats = [(n, c) for n, c, _ in bands]
     width = (per_row - 1) * gap
     out_rows = []
+
+    def band(r):
+        if not bands:
+            return cats[0][0] if r < 2 else cats[1][0] if r < rows // 2 + 1 else cats[2][0]
+        upto = 0
+        for n, _, k in bands:
+            upto += k
+            if r < upto:
+                return n
+        return bands[-1][0]
+
     for r in range(rows):
-        cat = cats[0][0] if r < 2 else cats[1][0] if r < rows // 2 + 1 else cats[2][0]
+        cat = band(r)
         seats = [{
             "id": f"s-{r}-{n}", "seat_guid": f"g-{r}-{n}", "seat_number": str(n + 1), "position": {"x": n * gap, "y": 0},
             "size": size, "border_radius": 5, "category": "Wheelchair" if (r == rows - 1 and n in (0, per_row - 1)) else cat,
@@ -46,7 +60,8 @@ def seat_plan(name, venue, rows, per_row, size=20, gap=26):
     return {
         "name": name, "venue_name": venue, "defaultSeatSize": size, "defaultBorderRadius": 5,
         "categories": [{"name": n, "color": c, "price": "", "note": "", "fixed": False} for n, c in cats] + [
-            {"name": "Wheelchair", "color": "#003F87", "price": "", "note": "", "fixed": True, "icon": "wheelchair"},
+            {"name": "Wheelchair", "color": "#003F87", "price": "", "note": "", "fixed": True, "icon": "wheelchair",
+             **({"counts_as": wheelchair_as} if wheelchair_as else {})},
             {"name": "Reserved", "color": "#E9E9E9", "fixed": True, "frozen": True},
         ],
         "zones": [{"id": "zone-1", "name": "Ground floor", "locked": False, "position": {"x": 0, "y": 0}, "rows": out_rows, "areas": [stage]}],
@@ -84,7 +99,37 @@ class Command(BaseCommand):
         # Events at a venue with a saved layout get that seat map (shown by "View Seat Map").
         for t in SeatMapTemplate.objects.all():
             Event.objects.filter(venue_name=t.venue_name, status=Event.Status.LIVE).update(seat_map_layout=t.layout)
+        self._select_seat_event()
         self.stdout.write(self.style.SUCCESS(f"Seeded {Event.objects.count()} events, {Order.objects.count()} orders."))
+
+    def _select_seat_event(self):
+        """Raktakarabi sells "Select your seat": a seat map per date whose categories are its tickets
+        (Balcony rows A–C, Stalls D–J), and the seeded bookings sit in seats."""
+        from catalog.services import plan_seats
+
+        ev = Event.objects.filter(title__startswith="Raktakarabi").first()
+        if not ev:
+            return
+        bands = [("Balcony", "#e03400", 3), ("Stalls", "#1075da", 7)]
+        first = None
+        for slot in ev.slots.order_by("date", "start_time"):
+            plan = seat_plan("Rabindra Sadan – Auditorium", ev.venue_name, 10, 16, bands=bands, wheelchair_as="Stalls")
+            plan["categories"][0]["price"] = "400"
+            plan["categories"][1]["price"] = "700"
+            slot.seat_map_layout = plan
+            slot.save(update_fields=["seat_map_layout"])
+            first = first or plan
+            free = {}
+            for label, cat in plan_seats(plan).items():
+                free.setdefault(cat, []).append(label)
+            for t in Ticket.objects.filter(order__event=ev, order__slot=slot, is_offline=False).select_related("ticket_type"):
+                pool = free.get(t.ticket_type.name) or []
+                if pool:
+                    t.seat = pool.pop(len(pool) - 1)  # from the back rows, so the front stays free
+                    t.save(update_fields=["seat"])
+        ev.seat_mode = Event.SeatMode.SELECT
+        ev.seat_map_layout = first or {}
+        ev.save(update_fields=["seat_mode", "seat_map_layout"])
 
     # ---------------------------------------------------------------
     def _admin(self):
@@ -103,6 +148,10 @@ class Command(BaseCommand):
         for i, (name, state, popular) in enumerate(D.CITIES):
             c, _ = City.objects.get_or_create(name=name, defaults={"state": state, "is_popular": popular, "sort_order": i})
             out[name] = c
+        known = set(City.objects.values_list("name", flat=True))
+        for name in D.ALL_CITIES:
+            if name not in known:
+                City.objects.create(name=name, sort_order=1000)
         return out
 
     def _categories(self):
@@ -224,7 +273,9 @@ class Command(BaseCommand):
             languages=s.get("langs", ""), banner_url=f"seed/{slug}-banner.jpg", thumbnail_url=f"seed/{slug}-thumb.jpg",
             venue_name=s["venue"], address=s.get("address", ""), city=cities.get(s["city"]), pincode=s.get("pin", ""),
             latitude=s.get("lat"), longitude=s.get("lng"), min_age=s.get("age", 0), setting=s.get("setting", "indoor"),
-            is_free=s.get("free", False), is_promoted=s.get("promoted", False), is_featured=s.get("featured", False),
+            is_free=s.get("free", False), package=s.get("package", "premium" if s.get("free") else ""),
+            package_payment={"paid_at": "seed", "total": "590.00"} if s.get("free") and s.get("package") != "free" else {},
+            is_promoted=s.get("promoted", False), is_featured=s.get("featured", False),
             views=s.get("views", 0), goal_seats=s.get("goal", 0),
             contact_name=org.contact_name, contact_email=org.contact_email, contact_phone=org.contact_phone,
             status=s.get("status", "live"), wizard_step=6 if s.get("status") != "draft" else 2,

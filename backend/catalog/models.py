@@ -303,6 +303,14 @@ class Event(models.Model):
         GENERAL = "general", "General entry"
         SELECT = "select", "Select your seat"
 
+    class Package(models.TextChoices):
+        FREE = "free", "Free package"
+        PREMIUM = "premium", "Premium package"
+
+    # Free package (free events only): online registrations per date & time, gates and check-in staff.
+    FREE_PACKAGE_LIMIT = 100
+    FREE_PACKAGE_GATE = "Gate 1"
+
     TITLE_MAX = 50
     MAX_LANGUAGES = 3
     # Fields an organizer may still change once the event is live (admin re-approves).
@@ -341,13 +349,15 @@ class Event(models.Model):
     map_link = models.URLField(max_length=500, blank=True, help_text="Google Maps link")
 
     duration_minutes = models.PositiveIntegerField(default=120)
-    min_age = models.PositiveSmallIntegerField(default=0)
+    min_age = models.PositiveSmallIntegerField(null=True, blank=True, help_text="0 = all ages; empty = not chosen yet")
     pet_friendly = models.BooleanField(default=False)
     id_required = models.BooleanField(default=False)
     dress_code = models.CharField(max_length=120, blank=True)
     setting = models.CharField(max_length=10, choices=Setting.choices, default=Setting.INDOOR)
     kids_allowed = models.BooleanField(default=True)
     is_free = models.BooleanField(default=False)
+    package = models.CharField(max_length=10, choices=Package.choices, blank=True, help_text="Free events: the package the organizer picked")
+    package_payment = models.JSONField(default=dict, blank=True, help_text="Premium package fee paid by the organizer: amounts, GST, method, paid_at")
     guide_answers = models.JSONField(default=dict, blank=True, help_text="{question_id: option_id}")
     attendee_form = models.JSONField(default=list, blank=True, help_text="[{label, type, options}] asked per attendee")
 
@@ -385,6 +395,15 @@ class Event(models.Model):
         return self.title
 
     # ---- derived data -------------------------------------------------
+    @property
+    def free_package(self):
+        """A free event on the free package: limited features (see FREE_PACKAGE_* and the portal views)."""
+        return self.is_free and self.package == self.Package.FREE
+
+    @property
+    def needs_package_payment(self):
+        return self.is_free and self.package == self.Package.PREMIUM and not (self.package_payment or {}).get("paid_at")
+
     @property
     def first_slot(self):
         return self.slots.order_by("date", "start_time").first()

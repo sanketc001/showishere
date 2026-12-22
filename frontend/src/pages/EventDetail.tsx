@@ -256,7 +256,7 @@ export default function EventDetail() {
               <InfoRow icon={<GeoAlt />}>
                 <a href={ev.map_url} target="_blank" rel="noreferrer" className="flex items-center gap-2">{ev.venue_name}, {ev.city} <CursorFill className="text-[#2a3fd0]" /></a>
               </InfoRow>
-              {ev.min_age > 0 && <InfoRow icon={<People />}>Age limit - {ev.min_age} yrs+</InfoRow>}
+              {!!ev.min_age && <InfoRow icon={<People />}>Age limit - {ev.min_age} yrs+</InfoRow>}
             </div>
 
             <section className="mt-6 hidden md:block">

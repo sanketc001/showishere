@@ -7,10 +7,10 @@ Feature: Create event wizard – steps 4 to 6, tickets, event features and conta
   total quantity. The seat map is made in the built-in seat map creator (no image upload), one
   per date & time: it shows the event's venue name and date, its categories are that date's
   ticket types (name and price fixed, only the note and colour change), seats marked in a
-  category can't outnumber its ticket quantity, and wheelchair seats are sold in a ticket
+  category can't outnumber its ticket quantity (the creator shows e.g. "63/100 seats"), and wheelchair seats are sold in a ticket
   category of the organizer's choice. Once used it shows as a preview exactly as attendees will
-  see it. "Select Your Seat" needs a seat map for every date. Event Features has a minimum age
-  from 3 to 80, the admin's event guide questions (optional: only the answered ones show in the
+  see it. "Select Your Seat" needs a seat map for every date. Event Features has a mandatory
+  minimum age ("All ages" or 3 to 80), the admin's event guide questions (optional: only the answered ones show in the
   Terms & Conditions) and attendee form questions. The contact name and mobile are mandatory,
   and a preview is shown before submitting.
 
@@ -95,6 +95,7 @@ Feature: Create event wizard – steps 4 to 6, tickets, event features and conta
     And the seat map creator categories should be "Regular, Gold, VIP, Wheelchair, Reserved"
     And the seat map creator should not offer to create a category
     And the seat map creator should show the price "₹900" for "VIP"
+    And the seat map creator should show "0/30 seats" for "VIP"
     When I edit the category "Gold" in the seat map creator
     Then the category name and price should be locked in the seat map creator
     When I cancel the category dialog in the seat map creator
@@ -103,9 +104,12 @@ Feature: Create event wizard – steps 4 to 6, tickets, event features and conta
     And the seat map creator should offer the saved layout "Rabindra Sadan – Auditorium"
     When I load the saved layout "Mahajati Sadan – Main hall" in the seat map creator
     Then the seat map creator should show the venue name "E2E Hall"
+    And the seat map creator should show "28/30 seats" for "VIP"
+    And the seat map creator should show "42/50 seats" for "Gold"
     When I edit the category "Wheelchair" in the seat map creator
     And I sell the wheelchair seats as "VIP" in the seat map creator
     Then the seat map creator categories should be "Regular, Gold, VIP, Wheelchair (VIP), Reserved"
+    And the seat map creator should show "30/30 seats" for "VIP"
     When I use the seat map from the creator
     Then the seat map creator should be closed
     And I should see a toast "Seat map saved"
@@ -182,6 +186,7 @@ Feature: Create event wizard – steps 4 to 6, tickets, event features and conta
   Scenario: Free event tickets cost nothing
     Given I have a new event in the wizard at the "Seat Map & Ticket" step
     When I tick that this is a free event
+    And I pick the "Premium" package and proceed
     And I open the add ticket dialog
     Then the ticket price should be fixed at 0
     And I should not see "Offer an early-bird price"
@@ -212,12 +217,14 @@ Feature: Create event wizard – steps 4 to 6, tickets, event features and conta
     And every date group should list the ticket "Stalls"
     And the wizard's next button should be enabled
 
-  Scenario: Minimum age, event guide and attendee form
+  Scenario: Minimum age (mandatory), event guide and attendee form
     Given I have a new event in the wizard at the "Event Features" step
     Then the minimum age choices should run from "3 yrs" to "80 yrs"
+    And the wizard label "Minimum Age Limit" should be marked as required
     And the event guide should ask 5 questions
     And the wizard should say "Answering is optional"
-    And the wizard's next button should be enabled
+    And the wizard should say "Choose the minimum age limit"
+    And the wizard's next button should be disabled
     When I set the minimum age to "18 yrs"
     And I answer every event guide question
     And I answer the event guide question "Is parking available at the venue?" with "Paid"

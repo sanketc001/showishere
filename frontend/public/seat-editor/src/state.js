@@ -564,6 +564,7 @@
     loadPlanData: loadPlanData,
     applyTicketCategories: applyTicketCategories,
     overLimit: overLimit,
+    effectiveCounts: effectiveCounts,
     tryCategoryChange: tryCategoryChange,
     assignCategory: assignCategory,
     canAddSeat: canAddSeat,

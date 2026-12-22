@@ -61,6 +61,7 @@ export default function Confirmation() {
           {order.slot && <Row k="Date & Time" v={`${dateLong(order.slot.date)} | ${time12(order.slot.start_time)}`} />}
           <Row k="Booking ID" v={order.booking_id} />
           <Row k="Ticket Type" v={Array.from(new Set(order.tickets.map((x) => x.ticket_type))).join(', ')} />
+          {order.tickets.some((x) => x.seat) && <Row k="Seats" v={order.tickets.map((x) => x.seat).filter(Boolean).join(', ')} />}
           <Row k="Booking Date & Time" v={new Date(order.paid_at || order.created_at).toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }).replace(',', ';')} />
           <Row k="Payment Methods" v={order.payment_method === 'FREE' ? 'Free registration' : order.payment_method} />
           <Row k="Amount Paid" v={inr2(order.total)} />
@@ -73,7 +74,7 @@ export default function Confirmation() {
               {order.tickets.length > 1 && <button aria-label="Next ticket" disabled={i === order.tickets.length - 1} onClick={() => setI(i + 1)} className="rounded-full p-2 disabled:opacity-30"><ChevronRight /></button>}
             </div>
             <p className="mt-3 text-[16px] tracking-wide">{t.code}</p>
-            <p className="text-xs text-muted">{t.attendee_name} · {t.ticket_type}{order.tickets.length > 1 && ` · Ticket ${i + 1} of ${order.tickets.length}`}</p>
+            <p className="text-xs text-muted">{t.attendee_name} · {t.ticket_type}{t.seat ? ` · Seat ${t.seat}` : ''}{order.tickets.length > 1 && ` · Ticket ${i + 1} of ${order.tickets.length}`}</p>
           </div>
         )}
         <div className="flex flex-col items-center gap-3 pt-6">

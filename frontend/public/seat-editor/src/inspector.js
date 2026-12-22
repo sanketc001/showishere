@@ -401,7 +401,16 @@
           ? h('span', { class: 'cat-price-badge', text: '₹' + cat.price })
           : null;
 
-        var countLabel = count > 0
+        // Ticket mode: seats marked out of the category's ticket quantity, e.g. "63/100 seats"
+        // (wheelchair seats count in their ticket category too).
+        var ticket = store.ticketCategories && store.ticketCategories.find(function (t) { return t.name === cat.name; });
+        var countLabel = ticket
+          ? h('span', {
+              class: 'tree-row-count',
+              'data-testid': 'cat-seat-count',
+              text: (State.effectiveCounts()[cat.name] || 0) + '/' + (Number(ticket.quantity) || 0) + ' seats'
+            })
+          : count > 0
           ? h('span', {
               class: 'tree-row-count',
               text: cat.name === 'Reserved'
@@ -507,7 +516,7 @@
           class: 'readonly-value',
           style: 'font-size:11px;line-height:1.4;margin-top:8px',
           text: store.ticketCategories.length
-            ? 'Categories come from your ticket types: name and price are fixed. You can\'t mark more seats in a category than its ticket quantity.'
+            ? 'Categories come from your ticket types: name and price are fixed. The count shows seats marked out of the ticket quantity (e.g. 63/100 seats); you can\'t mark more.'
             : 'Add ticket types for this date first: they become the seat categories.'
         }));
       }

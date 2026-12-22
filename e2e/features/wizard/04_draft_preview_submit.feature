@@ -57,9 +57,21 @@ Feature: Create event wizard – drafts, preview and submitting for approval
     When I reopen my new event from My Events
     Then the read-only notice for events awaiting approval should be shown
 
+  Scenario: The current step tab is a blue circle and text, without a background or side border
+    Given I start creating a new event
+    Then the wizard step tab "Event Details" should be marked as current
+    And the current wizard step tab should have no background or side border
+
   @mobile
-  Scenario: Wizard step tabs are shown above the form on a phone
+  Scenario: On a phone only the current step is shown above the form
     Given I start creating a new event
     Then the wizard should be on the "Event Details" step
-    And I should see "Artist & Content"
+    And the phone step bar should show only "Event Details"
+    And the page should not scroll sideways
+
+  @mobile
+  Scenario: The Seat Map & Ticket step fits a phone screen
+    Given I have a new event in the wizard at the "Seat Map & Ticket" step
+    Then the phone step bar should show only "Seat Map & Ticket"
+    And the wizard should not scroll sideways
     And the page should not scroll sideways

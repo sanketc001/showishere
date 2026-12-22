@@ -9,9 +9,7 @@ import { useAuth } from '../../lib/auth'
 import { asset, dayNum, inr, monthShort, time12 } from '../../lib/format'
 import { useToast } from '../../lib/toast'
 import type { EventDetail } from '../../lib/types'
-import { BookingHeader, Dots, loadSelection, saveSelection, Wave } from './shared'
-
-const MAX = 10
+import { BookingHeader, Dots, loadSelection, saveSelection, slotSeatPlan, Wave } from './shared'
 
 export default function SelectTickets() {
   const { slug = '' } = useParams()
@@ -22,6 +20,8 @@ export default function SelectTickets() {
   const { data: ev, isLoading, error } = useQuery({ queryKey: ['event', slug, 'book'], queryFn: () => api<EventDetail>(`/events/${slug}?track=0`) })
   const [slot, setSlot] = useState<number | undefined>()
   const [items, setItems] = useState<Record<number, number>>({})
+  // Tickets per booking: 10, or 1 registration for a free event on the Free package.
+  const MAX = ev?.max_tickets ?? 10
 
   useEffect(() => {
     if (!ev) return
@@ -36,7 +36,7 @@ export default function SelectTickets() {
     } else if (saved?.items) {
       setItems(saved.items)
     }
-  }, [ev, params, slug])
+  }, [ev, params, slug, MAX])
 
   // Ticket types sold for the chosen date & time (or for every date) that are on sale right now.
   const types = useMemo(() => (ev?.ticket_types || []).filter((t) => (!t.slot || t.slot === slot) && t.on_sale !== false), [ev, slot])
@@ -54,7 +54,7 @@ export default function SelectTickets() {
       const now = cur[id] || 0
       const next = Math.max(0, Math.min(now + delta, available))
       const others = Object.entries(cur).reduce((s, [k, v]) => (Number(k) === id ? s : s + v), 0)
-      if (others + next > MAX) { toast(`You can add up to ${MAX} tickets only`, 'info'); return cur }
+      if (others + next > MAX) { toast(MAX === 1 ? 'You can register 1 ticket only' : `You can add up to ${MAX} tickets only`, 'info'); return cur }
       return { ...cur, [id]: next }
     })
   }
@@ -62,8 +62,14 @@ export default function SelectTickets() {
   const proceed = () => {
     if (!total.qty) return
     const allowed = new Set(types.map((t) => t.id))
-    saveSelection(slug, { slot, items: Object.fromEntries(Object.entries(items).filter(([id, q]) => q > 0 && allowed.has(Number(id)))) })
-    requireLogin(() => nav(`/book/${slug}/details`))
+    const picked = Object.fromEntries(Object.entries(items).filter(([id, q]) => q > 0 && allowed.has(Number(id))))
+    const prev = loadSelection(slug)
+    // Seats picked earlier stay only if the tickets didn't change.
+    const same = prev?.slot === slot && JSON.stringify(prev?.items) === JSON.stringify(picked)
+    saveSelection(slug, { slot, items: picked, seats: same ? prev?.seats : undefined })
+    // Select your seat: the seat map comes next.
+    const next = ev && slotSeatPlan(ev, slot) ? 'seats' : 'details'
+    requireLogin(() => nav(`/book/${slug}/${next}`))
   }
 
   const slots = ev.slots
@@ -102,7 +108,8 @@ export default function SelectTickets() {
         </div>
 
         <h2 className="mt-8 text-center text-[18px] font-semibold text-[#1e3a8a]">Select Your Tickets</h2>
-        <p className="text-center text-[12px] text-gray-600">You can add up to {MAX} tickets only</p>
+        <p className="text-center text-[12px] text-gray-600">{MAX === 1 ? 'You can register 1 ticket only' : `You can add up to ${MAX} tickets only`}</p>
+        {ev.seat_mode === 'select' && slotSeatPlan(ev, slot) && <p className="text-center text-[12px] text-[#2a3fd0]">Next, you'll choose your seats on the seat map.</p>}
 
         <div className="mx-auto mt-5 max-w-[850px] space-y-2">
           {types.length === 0 && <p className="rounded-lg bg-white p-6 text-center text-sm text-muted">Tickets are not on sale for this date & time.</p>}
