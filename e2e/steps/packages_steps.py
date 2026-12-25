@@ -200,6 +200,90 @@ def pk_zoomed(app, z):
     expect(public_map(app).locator("[data-zoom]")).to_have_attribute("data-zoom", z)
 
 
+def wheel_seat_centre(app) -> tuple[float, float]:
+    b = app.page.locator(f"[data-testid=seat-map] [data-seat^='{app.vars['wheel_seat']}'] > rect").first.bounding_box()
+    return b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+
+
+@when(parsers.parse('I scroll the mouse wheel up over seat {seat:d} of row "{row}" in the seat map'))
+def pk_wheel_in(app, seat, row):
+    wheel_in_over(app, f"Row {row} · Seat {seat} ·")
+
+
+@when(parsers.parse('I scroll the mouse wheel up over a free "{category}" seat'))
+def pk_wheel_in_free(app, category):
+    # A seat in the middle of the free ones, so the zoomed map has room to move every way.
+    seats = seat_page_map(app).locator(f"[data-state=free][data-seat*='· {category} ·']")
+    label = seats.nth(seats.count() // 2).get_attribute("data-seat")
+    wheel_in_over(app, " · ".join(label.split(" · ")[:2]) + " ·")
+
+
+def wheel_in_over(app, seat: str) -> None:
+    app.vars["wheel_seat"] = seat
+    seat_page_map(app).scroll_into_view_if_needed()
+    app.page.wait_for_timeout(400)
+    app.vars["wheel_at"] = wheel_seat_centre(app)
+    app.page.mouse.move(*app.vars["wheel_at"])
+    for _ in range(3):
+        app.page.mouse.wheel(0, -100)
+        app.page.wait_for_timeout(150)
+
+
+@then("the seat map should be zoomed in")
+def pk_wheel_zoomed(app):
+    z = float(seat_page_map(app).locator("[data-zoom]").get_attribute("data-zoom"))
+    assert z > 1.5, f"zoomed to {z}x"
+
+
+@then("that seat should still be under the mouse pointer")
+def pk_wheel_anchor(app):
+    (x, y), (px, py) = wheel_seat_centre(app), app.vars["wheel_at"]
+    assert abs(x - px) <= 4 and abs(y - py) <= 4, f"seat at {x:.0f},{y:.0f}, pointer at {px:.0f},{py:.0f}"
+
+
+@when(parsers.parse("I drag the seat map by {dx:d} px left and {dy:d} px up"))
+def pk_drag(app, dx, dy):
+    # The press starts on the seat, so a drag that also picked it would show.
+    x, y = app.vars["drag_from"] = wheel_seat_centre(app)
+    app.page.mouse.move(x, y)
+    app.page.mouse.down()
+    app.page.mouse.move(x - dx, y - dy, steps=8)
+    app.page.mouse.up()
+    app.page.wait_for_timeout(200)
+
+
+@then(parsers.parse("the seat map should have moved by {dx:d} px left and {dy:d} px up"))
+def pk_dragged(app, dx, dy):
+    (x, y), (fx, fy) = wheel_seat_centre(app), app.vars["drag_from"]
+    assert abs(fx - x - dx) <= 3 and abs(fy - y - dy) <= 3, f"moved {fx - x:.0f} left, {fy - y:.0f} up"
+
+
+@when("I scroll the mouse wheel down over the seat map until it is fully zoomed out")
+def pk_wheel_out(app):
+    view = seat_page_map(app).locator("[data-zoom]")
+    for _ in range(15):
+        if view.get_attribute("data-zoom") == "1":
+            break
+        app.page.mouse.wheel(0, 100)
+        app.page.wait_for_timeout(150)
+
+
+@when("I click that seat in the zoomed seat map")
+def pk_click_zoomed(app):
+    app.page.mouse.click(*wheel_seat_centre(app))
+    app.page.wait_for_timeout(200)
+
+
+@then("that seat should not be picked")
+def pk_seat_not_picked(app):
+    expect(seat_page_map(app).locator(f"[data-seat^='{app.vars['wheel_seat']}']")).not_to_have_attribute("data-state", "picked")
+
+
+@then("that seat should be picked")
+def pk_seat_picked(app):
+    expect(seat_page_map(app).locator(f"[data-seat^='{app.vars['wheel_seat']}']")).to_have_attribute("data-state", "picked")
+
+
 # ---- booking: choose your seats -----------------------------------------------------------------
 def seat_page_map(app) -> Locator:
     return app.page.get_by_test_id("seat-map").first

@@ -25,6 +25,20 @@ Feature: Choose your seats when booking
     And the picked seats should be shown in the booking bar
     And the "Your Details & Pay" button should be enabled
 
+  Scenario: Dragging the zoomed map does not pick a seat, a click does
+    Given I am signed in as the demo buyer
+    And I open "/book/raktakarabi-a-tagore-play"
+    When I add one "Balcony" ticket
+    And I click "Your Details & Pay"
+    Then I should be asked to choose my seats
+    When I scroll the mouse wheel up over a free "Balcony" seat
+    Then the seat map should be zoomed in
+    When I drag the seat map by 60 px left and 40 px up
+    Then the seat map should have moved by 60 px left and 40 px up
+    And that seat should not be picked
+    When I click that seat in the zoomed seat map
+    Then that seat should be picked
+
   Scenario: The picked seat is booked with the ticket
     Given I am signed in as the demo buyer
     And I open "/book/raktakarabi-a-tagore-play"

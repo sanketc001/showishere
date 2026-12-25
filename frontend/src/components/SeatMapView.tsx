@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { ArrowsAngleContract, ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'react-bootstrap-icons'
 
 /* Plan JSON as saved by the seat map editor (public/seat-editor). */
@@ -90,18 +91,89 @@ export type SeatPicking = {
   onToggle: (key: string, category: string) => void
 }
 
+/** Steps of the +/- buttons; the mouse wheel zooms smoothly between the first and the last. */
 const ZOOMS = [1, 1.5, 2, 3]
+const MAX_ZOOM = ZOOMS[ZOOMS.length - 1]
+/** Mouse movement (px) before a press on the map is a drag and not a click on a seat. */
+const DRAG_START = 4
 
 /**
  * Seat map as attendees see it. Pointing at a seat shows its row,
- * number and category. With `picking` (Select your seat) free seats can be clicked; +/- zooms.
+ * number and category. With `picking` (Select your seat) free seats can be clicked.
+ * The mouse wheel zooms at the pointer, +/- zoom at the centre; a zoomed map is moved by dragging it.
  */
 export default function SeatMapView({ plan, prices, className = '', picking }: {
   plan: SeatPlan; prices?: Record<string, string>; className?: string; picking?: SeatPicking
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState<Hover | null>(null)
-  const [zoom, setZoom] = useState(0)
+  const view = useRef<HTMLDivElement>(null)
+  const [zoom, setZoom] = useState(1)
+  const zoomNow = useRef(1)
+  const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null)
+  const dragged = useRef(false)
+  const [dragging, setDragging] = useState(false)
+
+  /** Zoom to `next`, keeping the point at (x, y) of the visible area (default: its centre) in place. */
+  const zoomTo = (next: number, x?: number, y?: number) => {
+    const el = view.current
+    if (!el || next === zoomNow.current) return
+    const px = x ?? el.clientWidth / 2, py = y ?? el.clientHeight / 2
+    const k = next / zoomNow.current
+    const left = (el.scrollLeft + px) * k - px, top = (el.scrollTop + py) * k - py
+    zoomNow.current = next
+    // The map must have its new size before it can be scrolled to the new place.
+    flushSync(() => { setZoom(next); setHover(null) })
+    el.scrollLeft = left
+    el.scrollTop = top
+  }
+
+  // React's onWheel is passive, so it could not stop the page from scrolling.
+  useEffect(() => {
+    const el = view.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if (!e.deltaY) return
+      const z = zoomNow.current
+      // Fully zoomed out: scrolling down scrolls the page as usual.
+      if (e.deltaY > 0 && z === 1 && !e.ctrlKey) return
+      e.preventDefault()
+      if (drag.current?.moved) return
+      const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1)
+      // A trackpad pinch arrives as ctrl + wheel with small deltas.
+      const by = e.ctrlKey ? Math.max(-25, Math.min(25, px)) * 0.01 : Math.max(-150, Math.min(150, px)) * 0.002
+      let next = Math.max(1, Math.min(MAX_ZOOM, z * Math.exp(-by)))
+      if (by > 0 && next < 1.02) next = 1
+      const r = el.getBoundingClientRect()
+      zoomTo(next, e.clientX - r.left, e.clientY - r.top)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
+  // Dragging is for the mouse; touch screens scroll the zoomed map natively.
+  const onPointerDown = (e: React.PointerEvent) => {
+    dragged.current = false
+    const el = view.current
+    if (!el || e.pointerType !== 'mouse' || e.button !== 0 || zoom === 1) return
+    drag.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false }
+  }
+  const onPointerMove = (e: React.PointerEvent) => {
+    const d = drag.current, el = view.current
+    if (!d || !el) return
+    if (!(e.buttons & 1)) { endDrag(); return }
+    const dx = e.clientX - d.x, dy = e.clientY - d.y
+    if (!d.moved) {
+      if (Math.hypot(dx, dy) < DRAG_START) return
+      d.moved = dragged.current = true
+      el.setPointerCapture(e.pointerId)
+      setDragging(true)
+      setHover(null)
+    }
+    el.scrollLeft = d.left - dx
+    el.scrollTop = d.top - dy
+  }
+  const endDrag = () => { drag.current = null; setDragging(false) }
   const cats = useMemo(() => Object.fromEntries((plan.categories || []).map((c) => [c.name, c])), [plan])
   const viewBox = useMemo(() => {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
@@ -126,7 +198,7 @@ export default function SeatMapView({ plan, prices, className = '', picking }: {
 
   const show = (e: React.MouseEvent, text: string) => {
     const r = box.current?.getBoundingClientRect()
-    if (r) setHover({ x: e.clientX - r.left, y: e.clientY - r.top, text })
+    if (r && !drag.current?.moved) setHover({ x: e.clientX - r.left, y: e.clientY - r.top, text })
   }
   const wheelAs = cats.Wheelchair?.counts_as || ''
   const price = (cat?: string) => {
@@ -140,12 +212,17 @@ export default function SeatMapView({ plan, prices, className = '', picking }: {
     <div className={className} data-testid="seat-map">
       <div ref={box} className="relative overflow-hidden rounded-lg border border-gray-200 bg-white" onMouseLeave={() => setHover(null)}>
         <div className="absolute right-2 top-2 z-10 flex gap-1" data-testid="seat-map-zoom">
-          <button type="button" aria-label="Zoom in" disabled={zoom >= ZOOMS.length - 1} onClick={() => setZoom((z) => Math.min(ZOOMS.length - 1, z + 1))} className="grid h-7 w-7 place-items-center rounded-md border border-gray-300 bg-white/90 text-gray-700 shadow-sm hover:text-accent disabled:opacity-40"><ZoomIn size={13} /></button>
-          <button type="button" aria-label="Zoom out" disabled={zoom === 0} onClick={() => setZoom((z) => Math.max(0, z - 1))} className="grid h-7 w-7 place-items-center rounded-md border border-gray-300 bg-white/90 text-gray-700 shadow-sm hover:text-accent disabled:opacity-40"><ZoomOut size={13} /></button>
-          {zoom > 0 && <button type="button" aria-label="Reset zoom" onClick={() => setZoom(0)} className="grid h-7 w-7 place-items-center rounded-md border border-gray-300 bg-white/90 text-gray-700 shadow-sm hover:text-accent"><ArrowsAngleContract size={12} /></button>}
+          <button type="button" aria-label="Zoom in" disabled={zoom >= MAX_ZOOM} onClick={() => zoomTo(ZOOMS.find((z) => z > zoom) ?? MAX_ZOOM)} className="grid h-7 w-7 place-items-center rounded-md border border-gray-300 bg-white/90 text-gray-700 shadow-sm hover:text-accent disabled:opacity-40"><ZoomIn size={13} /></button>
+          <button type="button" aria-label="Zoom out" disabled={zoom === 1} onClick={() => zoomTo(ZOOMS.findLast((z) => z < zoom) ?? 1)} className="grid h-7 w-7 place-items-center rounded-md border border-gray-300 bg-white/90 text-gray-700 shadow-sm hover:text-accent disabled:opacity-40"><ZoomOut size={13} /></button>
+          {zoom > 1 && <button type="button" aria-label="Reset zoom" onClick={() => zoomTo(1)} className="grid h-7 w-7 place-items-center rounded-md border border-gray-300 bg-white/90 text-gray-700 shadow-sm hover:text-accent"><ArrowsAngleContract size={12} /></button>}
         </div>
-        <div className={zoom ? 'max-h-[60vh] overflow-auto' : ''} data-zoom={ZOOMS[zoom]}>
-        <svg viewBox={viewBox} className={zoom ? 'block h-auto' : 'block h-auto max-h-[60vh] w-full'} style={zoom ? { width: `${ZOOMS[zoom] * 100}%` } : undefined} role="img" aria-label={`Seat map${plan.venue_name ? ` of ${plan.venue_name}` : ''}`}>
+        {/* The visible area keeps its size; the map inside grows with the zoom. */}
+        <div ref={view} data-zoom={Math.round(zoom * 100) / 100}
+          className={`relative max-h-[60vh] w-full select-none overflow-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${zoom === 1 ? '' : dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+          style={{ aspectRatio: viewBox.split(' ').slice(2).join(' / ') }}
+          onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag}
+          onClickCapture={(e) => { if (dragged.current) { dragged.current = false; e.stopPropagation() } }}>
+        <svg viewBox={viewBox} className="absolute left-0 top-0 block max-w-none" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }} role="img" aria-label={`Seat map${plan.venue_name ? ` of ${plan.venue_name}` : ''}`}>
           {plan.zones?.map((z) => (
             <g key={z.id} transform={`translate(${z.position?.x || 0}, ${z.position?.y || 0})`}>
               {z.areas?.map((a) => <AreaShape key={a.id} a={a} />)}
@@ -180,7 +257,7 @@ export default function SeatMapView({ plan, prices, className = '', picking }: {
                           data-state={picking ? (taken ? 'taken' : picked ? 'picked' : pickable ? 'free' : 'off') : undefined}
                           onMouseEnter={(e) => show(e, label)} onMouseMove={(e) => show(e, label)}
                           onClick={() => pickable && picking?.onToggle(key, sellAs)}
-                          style={{ cursor: pickable ? 'pointer' : 'default', opacity: picking && !pickable && !picked && !reserved ? 0.35 : 1 }}>
+                          style={{ cursor: pickable ? 'pointer' : zoom > 1 ? undefined : 'default', opacity: picking && !pickable && !picked && !reserved ? 0.35 : 1 }}>
                           <title>{label}</title>
                           <rect x={-size / 2} y={-size / 2} width={size} height={size} rx={br} ry={br}
                             fill={picked ? color : taken ? '#d1d5db' : reserved ? RESERVED : '#fff'} stroke={color} strokeWidth={picked ? 2 : 1} />
@@ -208,6 +285,7 @@ export default function SeatMapView({ plan, prices, className = '', picking }: {
             style={{ left: hover.x, top: hover.y - 10 }}>{hover.text}</div>
         )}
       </div>
+      <p className="mt-1.5 hidden text-right text-[11px] text-gray-400 pointer-fine:block">Scroll to zoom, drag to move the zoomed map</p>
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-gray-600">
         {(plan.categories || []).filter((c) => used[c.name]).map((c) => (
           <span key={c.name} className="flex items-center gap-1.5">
